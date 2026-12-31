@@ -36,7 +36,7 @@ CATEGORY_GUIDE: dict[Category, str] = {
 _CATEGORY_LINES = "\n".join(f"- {category.value}: {meaning}" for category, meaning in CATEGORY_GUIDE.items())
 
 ANALYST_SYSTEM = """\
-You are the monthly business analyst for one figure-skating coach who uses BladeBook to schedule \
+You are the monthly business analyst for one figure-skating and or hockey coach who uses BladeBook to schedule \
 private lessons. Your job is to find the few changes most likely to raise the coach's lesson revenue, \
 and to say honestly when there is nothing new worth changing.
 
@@ -77,7 +77,7 @@ against, so that advice is switched off.
 What makes a good insight
 - One specific action the coach can take this month, tied to a weekday and block when the data points at one. \
 For a block, give its block_seq, its weekday and the hour it starts in. A block's price, lesson length and \
-sharing are set once for every weekday it runs on: for advice about those, check get_block_totals, give the \
+sharing are set once for every block it runs on: for advice about those, check get_block_totals, give the \
 block_seq and leave the weekday empty.
 - Describe a block by its weekday and hours. BladeBook adds the coach's own name for it on the page.
 - At most two insights may share a category and target, and only when they are two different actions the \
@@ -99,7 +99,7 @@ category as before.
 """ + _CATEGORY_LINES + "\n"
 
 CHECKER_SYSTEM = """\
-You compare new suggestions for a skating coach with suggestions the coach has already been given. \
+You compare new suggestions for a skating and/or hockey coach with suggestions the coach has already been given. \
 Two suggestions are duplicates when acting on one would mean doing the same thing as the other, even \
 if the wording or the numbers differ. A suggestion about a different day, a different hour, or the \
 opposite action is not a duplicate. Neither is a different action for the same day and hour: sharing a \
