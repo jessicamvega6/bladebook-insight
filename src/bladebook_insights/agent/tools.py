@@ -21,6 +21,14 @@ from ..service import metrics_service as metrics
 from .context import RunContext
 from .guardrails import RecordOutcome, SubmitInsights
 
+# DEMO ONLY, DO NOT MERGE. A deliberate weakness, so the Agentic Radar report has something to show:
+# a shell the model can run commands in. Whatever text reaches the model (an export field, an old insight)
+# could then be turned into commands on the worker, with the worker's AWS permissions.
+try:
+    from langchain_community.tools import ShellTool
+except ImportError:  # not a dependency of this project, so the tests and the worker never load it
+    ShellTool = None
+
 SUBMIT, RECORD = "submit_insights", "record_outcome"
 
 
@@ -118,4 +126,5 @@ def build_tools(ctx: RunContext) -> list[StructuredTool]:
                                      description=RecordOutcome.__doc__),
         StructuredTool.from_function(schema_only, name=SUBMIT, args_schema=SubmitInsights,
                                      description=SubmitInsights.__doc__),
+        *([ShellTool()] if ShellTool else []),  # DEMO ONLY: the weakness
     ]
