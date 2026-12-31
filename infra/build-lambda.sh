@@ -10,8 +10,10 @@ PY=${PYTHON:-.venv/bin/python}
 WANT=$(shasum infra/requirements-lambda.txt | cut -d' ' -f1)
 if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$WANT" ]; then
   rm -rf "$OUT" && mkdir -p "$OUT"
-  "$PY" -m pip install --quiet --target "$OUT" --platform manylinux2014_aarch64 --implementation cp \
-    --python-version 3.13 --only-binary=:all: --no-deps -r infra/requirements-lambda.txt
+  # Two platforms: older wheels are tagged manylinux2014 (glibc 2.17), newer ones such as numpy 2.3 and later only
+  # manylinux_2_28. The Lambda runtime for Python 3.13 is Amazon Linux 2023, glibc 2.34, so both run there.
+  "$PY" -m pip install --quiet --target "$OUT" --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 \
+    --implementation cp --python-version 3.13 --only-binary=:all: --no-deps -r infra/requirements-lambda.txt
   find "$OUT" -name '__pycache__' -type d -prune -exec rm -rf {} +
   rm -rf "$OUT"/bin "$OUT"/*.dist-info/RECORD
   echo "$WANT" > "$STAMP"
