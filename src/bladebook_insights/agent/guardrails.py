@@ -96,34 +96,48 @@ def check_submission(raw: dict, ctx: RunContext) -> tuple[list[dict], list[str]]
     seen: Counter[tuple] = Counter()
     if len(submission.insights) > ctx.max_insights:
         problems.append(f"At most {ctx.max_insights} insights; you sent {len(submission.insights)}. Keep the best.")
+
     for index, item in enumerate(submission.insights[: ctx.max_insights]):
         errors = []
         missing = [key for key in item.evidence if key not in ctx.facts]
+
         if missing:
             errors.append(f"evidence keys not seen in any tool result: {missing}")
+
         for name in ("title", "recommendation", "rationale"):
             found = unsafe_text(getattr(item, name))
             if found:
-                errors.append(f"{name} contains {found}; remove it")
+                errors.append(f"{name} contains {found}; which is unsafe text. Remove it")
+
         if any(suggests_price_rise(getattr(item, name)) for name in ("title", "recommendation")):
             errors.append("price rises are not offered: there are no local rates to judge an amount against. "
                           "Drop this insight or give different advice")
+
         if item.start_hour is not None and item.weekday is None:
             errors.append("start_hour needs a weekday")
+
         if item.block_seq is not None and item.block_seq not in ctx.block_seqs:
+            ##could the seq be one of last months and wouldnt that be ok
             errors.append(f"block_seq {item.block_seq} is not one of this month's blocks")
-        mark = (item.category, item.weekday, item.start_hour, item.block_seq)
+
+        mark = (item.category, item.weekday, item.start_hour, item.block_seq)   ## need a better name then mark
+
         seen[mark] += 1
+
         if seen[mark] > MAX_PER_TARGET:
             errors.append(f"more than {MAX_PER_TARGET} insights with this category and target; keep the best "
                           f"{MAX_PER_TARGET}, and only if they are different actions")
+
         if errors:
             problems += [f"insights[{index}]: {message}" for message in errors]
         else:
             passed.append(item.model_dump(mode="json"))
+
     owed = [key for key in ctx.awaiting_outcome if key not in ctx.outcome_recorded]
+
     if owed:
         problems.append(f"Record an outcome first for: {owed}")
+
     return passed, problems
 
 
@@ -133,13 +147,19 @@ def check_outcome(raw: dict, ctx: RunContext) -> tuple[dict | None, str | None]:
     except ValidationError as error:
         return None, "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors()[:4])
     evidence = ctx.outcome_evidence.get(outcome.insight_id)
+
     if evidence is None:
         return None, f"No implemented insight {outcome.insight_id} is awaiting an outcome."
+
     if outcome.insight_id not in ctx.outcome_seen:
         return None, "Call get_outcome_evidence for this insight first."
+
     if outcome.verdict.value != evidence["verdict"]:
         return None, f"The evidence gives {evidence['verdict']}, not {outcome.verdict.value}. Use the evidence."
+
     found = unsafe_text(outcome.explanation)
+
     if found:
         return None, f"explanation contains {found}; remove it"
+
     return outcome.model_dump(mode="json"), None
