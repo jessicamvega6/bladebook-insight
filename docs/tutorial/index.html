@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BladeBook Insights tutorial</title>
+<meta name="claude:search" content="A written tutorial for bladebook-insights, a monthly AI agent that suggests ways for skating coaches to raise lesson revenue. It walks through what was built with LangGraph on Amazon Bedrock, why each architecture choice was made, the safeguards, how it was deployed on AWS, the eval set, easy-to-miss mistakes, and the gaps. A long single-column technical article with two diagrams, tables and code excerpts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column with a sticky contents rail on wide screens; rink-ice blue accent. */
+:root {
+  --bg: #f6f8fa; --surface: #ffffff; --ink: #17212b; --muted: #55636f; --line: #d5dde4;
+  --accent: #0b6e99; --accent-soft: #e2f1f7; --warn: #8a5a00; --warn-soft: #fdf2d8; --bad: #a12d2d; --bad-soft: #fbe6e4;
+  --good: #1f6b45; --good-soft: #e1f3e8; --code-bg: #eef2f5;
+  --display: "IBM Plex Serif", Georgia, serif; --body: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10161b; --surface: #171f26; --ink: #e4ebf0; --muted: #9aa9b5; --line: #2c3842;
+    --accent: #6cc3e6; --accent-soft: #15303c; --warn: #e9c06a; --warn-soft: #33290f; --bad: #f0a09a; --bad-soft: #3a1b19;
+    --good: #86d3a6; --good-soft: #153324; --code-bg: #1d2730; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10161b; --surface: #171f26; --ink: #e4ebf0; --muted: #9aa9b5; --line: #2c3842;
+  --accent: #6cc3e6; --accent-soft: #15303c; --warn: #e9c06a; --warn-soft: #33290f; --bad: #f0a09a; --bad-soft: #3a1b19;
+  --good: #86d3a6; --good-soft: #153324; --code-bg: #1d2730; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 var(--body); }
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; max-width: 1080px; margin: 0 auto; padding: 32px 20px 80px; }
+@media (min-width: 960px) { .wrap { grid-template-columns: 210px minmax(0, 1fr); } nav.toc { position: sticky; top: 24px; align-self: start; } }
+nav.toc { font-size: 14px; }
+nav.toc p { margin: 0 0 8px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+nav.toc ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+nav.toc a { color: var(--ink); text-decoration: none; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); text-decoration: underline; }
+main { min-width: 0; }
+header.top { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 8px; }
+h1 { font: 600 34px/1.2 var(--display); margin: 0 0 10px; text-wrap: balance; }
+h2 { font: 600 24px/1.25 var(--display); margin: 48px 0 12px; padding-top: 8px; text-wrap: balance; }
+h3 { font: 600 17px/1.35 var(--body); margin: 28px 0 8px; text-wrap: balance; }
+p, li { max-width: 68ch; }
+.lede { font-size: 18px; color: var(--muted); margin: 0; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font: 400 .88em var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font: 400 13px/1.55 var(--mono); }
+pre code { background: none; padding: 0; font-size: inherit; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; background: var(--code-bg); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 500; }
+figure { margin: 20px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+figure svg { display: block; max-width: 100%; height: auto; min-width: 640px; color: var(--ink); font-family: var(--body); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+.note { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; max-width: 72ch; }
+.note.warn { border-color: var(--warn); background: var(--warn-soft); }
+.note.bad { border-color: var(--bad); background: var(--bad-soft); }
+.note p { margin: 0; }
+.note p + p { margin-top: 8px; }
+.pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.done { background: var(--good-soft); color: var(--good); }
+.pill.no { background: var(--bad-soft); color: var(--bad); }
+.pill.part { background: var(--warn-soft); color: var(--warn); }
+ol.steps { padding-left: 22px; }
+ol.steps li { margin-bottom: 10px; }
+.miss { display: grid; gap: 14px; margin-top: 12px; }
+.miss article { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.miss h3 { margin: 0 0 6px; }
+.miss p { margin: 0; }
+.miss p + p, .miss p + pre, .miss pre + p { margin-top: 8px; }
+.miss pre { margin: 0; }
+footer { margin-top: 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <p>Contents</p>
+  <ol>
+    <li><a href="#status">Where it stands</a></li>
+    <li><a href="#built">What was built</a></li>
+    <li><a href="#run">One monthly run</a></li>
+    <li><a href="#why">Why this architecture</a></li>
+    <li><a href="#agent">Inside the agent</a></li>
+    <li><a href="#bladebook">The BladeBook side</a></li>
+    <li><a href="#requirements">Each requirement, in code</a></li>
+    <li><a href="#safeguards">Safeguards</a></li>
+    <li><a href="#deploy">How it was deployed</a></li>
+    <li><a href="#evals">The eval set</a></li>
+    <li><a href="#mistakes">Easy-to-miss details</a></li>
+    <li><a href="#gaps">Gaps and shortcuts</a></li>
+  </ol>
+</nav>
+<main>
+<header class="top">
+  <h1>BladeBook Insights: what was built and why</h1>
+  <p class="lede">A monthly agent that reads a skating coach's schedule, bookings and cancellations and suggests a few changes likely to raise lesson revenue. Python and LangGraph, on AWS, with models on Amazon Bedrock. Written 30 December 2026.</p>
+</header>
+
+<h2 id="status">Where it stands</h2>
+<div class="scroll"><table>
+<tr><th>Piece</th><th>State</th><th>Evidence</th></tr>
+<tr><td>Insights service code</td><td><span class="pill done">Done</span></td><td>216 tests pass, lint clean</td></tr>
+<tr><td>AWS infrastructure</td><td><span class="pill done">Done</span></td><td>9 infrastructure tests pass; the security linter (cdk-nag) passes on every synth</td></tr>
+<tr><td>Deployed to the dev account</td><td><span class="pill done">Done</span></td><td>Stack <code>bladebook-insights-dev</code>; API, dispatcher, queue and storage exercised</td></tr>
+<tr><td>The agent answering with a real model</td><td><span class="pill no">Not done</span></td><td>The dev account is not allowed to call any Bedrock model yet. See <a href="#deploy">How it was deployed</a></td></tr>
+<tr><td>Evals against real models</td><td><span class="pill no">Not run</span></td><td>Same blocker. The dataset and graders are checked offline only</td></tr>
+<tr><td>BladeBook side</td><td><span class="pill part">Built, not live</span></td><td>Export job, three endpoints and the Insights page are on the local branch <code>feature/insights</code> of the BladeBook repo. Backend 1,636 tests, web 534, infra 215, all passing. Not pushed, not merged, not deployed</td></tr>
+</table></div>
+<div class="note bad"><p><strong>Read this first.</strong> No model has produced an insight yet. Everything around the model is built, tested and deployed; the model call itself is refused by the AWS account. Until that is opened, treat the prompts and the real-model behaviour as unproven.</p></div>
+
+<h2 id="built">What was built</h2>
+<p>Two systems that share exactly two things: a monthly file, and one function call.</p>
+<figure>
+<svg viewBox="0 0 920 430" role="img" aria-label="BladeBook writes a monthly export with no names to an S3 bucket. On a monthly schedule a dispatcher queues one run per coach; a worker runs the agent, which calls Bedrock models and stores insights in DynamoDB. BladeBook's coach API reads and updates insights by invoking one Lambda.">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+  <g fill="none" stroke="currentColor" stroke-width="1.3">
+    <rect x="10" y="10" width="270" height="410" rx="10" stroke-dasharray="5 4"/>
+    <rect x="330" y="10" width="580" height="410" rx="10" stroke-dasharray="5 4"/>
+    <rect x="30" y="60" width="230" height="56" rx="6"/>
+    <rect x="30" y="300" width="230" height="56" rx="6"/>
+    <rect x="30" y="372" width="230" height="36" rx="6"/>
+    <rect x="360" y="60" width="200" height="56" rx="6" stroke="#0b8fc4" stroke-width="2"/>
+    <rect x="620" y="60" width="130" height="56" rx="6"/>
+    <rect x="620" y="150" width="130" height="50" rx="6"/>
+    <rect x="620" y="230" width="130" height="56" rx="6"/>
+    <rect x="790" y="230" width="105" height="56" rx="6"/>
+    <rect x="360" y="300" width="200" height="56" rx="6" stroke="#0b8fc4" stroke-width="2"/>
+    <rect x="620" y="300" width="130" height="56" rx="6"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#a)">
+    <path d="M260 88H358"/><path d="M750 88H800V40H470V58" stroke-dasharray="3 3"/>
+    <path d="M685 116V148"/><path d="M685 200V228"/><path d="M750 258H788"/>
+    <path d="M620 250H520V118"/><path d="M685 286V298"/>
+    <path d="M260 328H358"/><path d="M560 328H618"/><path d="M145 372V358"/>
+  </g>
+  <g fill="currentColor" font-size="12.5">
+    <text x="24" y="34" font-weight="600">BladeBook (existing stack)</text>
+    <text x="344" y="34" font-weight="600">bladebook-insights (new stack)</text>
+    <text x="145" y="84" text-anchor="middle" font-weight="600">Export job</text><text x="145" y="102" text-anchor="middle">1st of month, 4:00 AM</text>
+    <text x="145" y="324" text-anchor="middle" font-weight="600">api-coach</text><text x="145" y="342" text-anchor="middle">/api/coach/insights</text>
+    <text x="145" y="395" text-anchor="middle">Insights page (coach)</text>
+    <text x="460" y="84" text-anchor="middle" font-weight="600">S3 export bucket</text><text x="460" y="102" text-anchor="middle">one file per coach, no names</text>
+    <text x="685" y="84" text-anchor="middle" font-weight="600">Dispatcher</text><text x="685" y="102" text-anchor="middle">1st, 7:00 AM</text>
+    <text x="685" y="180" text-anchor="middle" font-weight="600">Queue (SQS)</text>
+    <text x="685" y="254" text-anchor="middle" font-weight="600">Worker</text><text x="685" y="272" text-anchor="middle">LangGraph agent</text>
+    <text x="842" y="254" text-anchor="middle" font-weight="600">Bedrock</text><text x="842" y="272" text-anchor="middle">2 models</text>
+    <text x="460" y="324" text-anchor="middle" font-weight="600">API function</text><text x="460" y="342" text-anchor="middle">no public address</text>
+    <text x="685" y="324" text-anchor="middle" font-weight="600">DynamoDB</text><text x="685" y="342" text-anchor="middle">insights, runs</text>
+    <text x="309" y="80" text-anchor="middle" font-size="11">writes</text>
+    <text x="635" y="34" text-anchor="middle" font-size="11">reads manifest</text>
+    <text x="700" y="137" font-size="11">1 message per coach</text>
+    <text x="700" y="219" font-size="11">2 at a time</text>
+    <text x="532" y="200" font-size="11">reads 3 months</text>
+    <text x="309" y="320" text-anchor="middle" font-size="11">invokes</text>
+    <text x="700" y="296" font-size="11">stores</text>
+  </g>
+</svg>
+<figcaption>The two blue boxes are the only places the systems touch. BladeBook can write to one and call the other; it can do nothing else in the insights stack, and the insights stack can do nothing in BladeBook.</figcaption>
+</figure>
+<p>The code is laid out the way the brief asked, one folder per job:</p>
+<div class="scroll"><table>
+<tr><th>Folder</th><th>Holds</th></tr>
+<tr><td><code>controller/</code></td><td>The three Lambda entry points (API, dispatcher, worker). They check input and call a service, nothing more.</td></tr>
+<tr><td><code>service/</code></td><td>The logic: one monthly run, the list/tick/dismiss rules, every metric, the outcome verdict.</td></tr>
+<tr><td><code>repository/</code></td><td>Storage behind interfaces: S3 for exports, DynamoDB for insights and runs, and in-memory versions for tests and evals.</td></tr>
+<tr><td><code>dto/</code></td><td>The shapes of data: what BladeBook may send, what is stored, what BladeBook gets back.</td></tr>
+<tr><td><code>agent/</code></td><td>The LangGraph graph, its tools, its guardrails and prompts.</td></tr>
+<tr><td><code>evals/</code>, <code>infra/</code>, <code>tests/</code></td><td>The eval dataset and runner, the AWS CDK stack, the tests.</td></tr>
+</table></div>
+
+<h2 id="run">One monthly run, step by step</h2>
+<ol class="steps">
+<li><strong>BladeBook exports.</strong> On the 1st at 4:00 AM Central, a job writes one JSON file per coach for the month just ended, then a manifest file last. The files hold times, prices, statuses and stand-in keys. No names, emails, notes or BladeBook IDs.</li>
+<li><strong>The dispatcher starts the month.</strong> At 7:00 AM a schedule fires the dispatcher. It reads the manifest and puts one message per coach on a queue. If the manifest is missing, it fails on purpose, and the schedule retries for six hours.</li>
+<li><strong>A worker claims a coach's month.</strong> It writes a "started" record that only one worker can write. A redelivered message finds the record and stops, so a coach is never charged for, or shown, the same month twice.</li>
+<li><strong>The agent investigates.</strong> It loads up to three months of that coach's exports. The model asks for totals through tools: revenue, how full each block of the week is and why its open times are open, who cancelled and whether late cancellations were paid or waived, hourly rates, time off and special schedules. It never sees a row.</li>
+<li><strong>It judges last month's actions.</strong> For each insight the coach ticked as done, code compares revenue per day before and after and fixes the verdict. The model writes the explanation.</li>
+<li><strong>It submits, and the submission is checked.</strong> Wrong shape, unknown evidence, an email address, a phone number, a link or an internal id sends it back with the reasons. After two rejections, whatever still fails is dropped.</li>
+<li><strong>Repeats are removed.</strong> First by rule (same category and same part of the week as something already listed), then by a second, cheaper model that reads for reworded repeats.</li>
+<li><strong>What is left is stored.</strong> If nothing is left, the run still completes, and BladeBook shows "No new insight" with the new last-checked date.</li>
+</ol>
+
+<h2 id="why">Why this architecture</h2>
+<div class="scroll"><table>
+<tr><th>Decision</th><th>Instead of</th><th>Why</th></tr>
+<tr><td>A separate service with its own AWS stack</td><td>Code inside BladeBook</td><td>The brief says the agent is not embedded in BladeBook. It also means a model, or a bug in the agent, has no path to names, emails or the live table.</td></tr>
+<tr><td>A monthly file in S3, names removed at the source</td><td>Reading BladeBook's table, or a read API</td><td>BladeBook decides field by field what leaves. The agent's role has no permission on the table at all, so there is nothing to misconfigure later.</td></tr>
+<tr><td>BladeBook invokes a Lambda directly</td><td>An HTTP API (API Gateway)</td><td>There is no web address to attack, throttle or pay a firewall for. Access is one IAM permission on one named function.</td></tr>
+<tr><td>Python and LangGraph</td><td>Java with a hand-written loop</td><td>Your choice, for the industry-standard route. The cost: two languages across the two repos.</td></tr>
+<tr><td>The graph is written out node by node</td><td>LangGraph's ready-made agent</td><td>The loop needs things the ready-made one hides: a turn budget, guardrails on the final answer, and a second model after the first. Written out, each is a visible node or edge.</td></tr>
+<tr><td>Code computes every number</td><td>Giving the model the rows</td><td>Models make arithmetic slips over long tables. Totals are small, exact, cheap to send, and contain no student keys.</td></tr>
+<tr><td>Code decides the outcome verdict</td><td>Letting the model decide</td><td>"Did revenue per day go up by more than 5%?" is arithmetic. The model is used for what it is good at: explaining the result in plain words.</td></tr>
+<tr><td>Evidence is cited by key</td><td>Trusting numbers in the text</td><td>Each tool files its numbers under keys. An insight must cite keys the agent really received, and the page shows the values from code, not from the model.</td></tr>
+<tr><td>A queue between the schedule and the agent</td><td>One Lambda looping over coaches</td><td>One coach's failure cannot stop the others, retries are automatic, a dead-letter queue catches repeat failures, and the concurrency cap is a spend limit.</td></tr>
+<tr><td>Three models, by job</td><td>One model for everything</td><td>The strongest Claude model does the analysis. A small, cheap one checks for repeats. A model from another vendor (Amazon Nova) grades the evals, so the agent is not marking its own work.</td></tr>
+</table></div>
+
+<h2 id="agent">Inside the agent</h2>
+<figure>
+<svg viewBox="0 0 860 250" role="img" aria-label="The agent graph: the analyst model calls tools in a loop. The tools node runs them and applies guardrails to a submission. An accepted submission goes to the dedupe node and ends. A reply with no tool call goes to a nudge node once. Running out of turns ends the run as failed.">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+  <g fill="none" stroke="currentColor" stroke-width="1.3">
+    <circle cx="40" cy="90" r="16"/>
+    <rect x="110" y="60" width="150" height="60" rx="8" stroke="#0b8fc4" stroke-width="2"/>
+    <rect x="350" y="60" width="170" height="60" rx="8"/>
+    <rect x="610" y="60" width="130" height="60" rx="8" stroke="#0b8fc4" stroke-width="2"/>
+    <circle cx="810" cy="90" r="16"/><circle cx="810" cy="90" r="10"/>
+    <rect x="110" y="170" width="150" height="50" rx="8"/>
+    <circle cx="435" cy="200" r="16"/><circle cx="435" cy="200" r="10"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#b)">
+    <path d="M56 90H108"/><path d="M260 78H348"/><path d="M350 104H262"/>
+    <path d="M520 90H608"/><path d="M740 90H792"/>
+    <path d="M160 120V168"/><path d="M210 170V122"/><path d="M435 120V182"/>
+  </g>
+  <g fill="currentColor" font-size="12.5">
+    <text x="40" y="126" text-anchor="middle" font-size="11">start</text>
+    <text x="185" y="86" text-anchor="middle" font-weight="600">analyst</text><text x="185" y="104" text-anchor="middle">Claude Opus</text>
+    <text x="435" y="86" text-anchor="middle" font-weight="600">tools</text><text x="435" y="104" text-anchor="middle">run, check, count turns</text>
+    <text x="675" y="86" text-anchor="middle" font-weight="600">dedupe</text><text x="675" y="104" text-anchor="middle">rule, then Claude Haiku</text>
+    <text x="810" y="126" text-anchor="middle" font-size="11">done</text>
+    <text x="185" y="200" text-anchor="middle" font-weight="600">nudge (once)</text>
+    <text x="435" y="236" text-anchor="middle" font-size="11">failed</text>
+    <text x="304" y="70" text-anchor="middle" font-size="11">tool calls</text>
+    <text x="304" y="122" text-anchor="middle" font-size="11">results</text>
+    <text x="564" y="82" text-anchor="middle" font-size="11">accepted</text>
+    <text x="118" y="148" font-size="11" text-anchor="end">no tool call</text>
+    <text x="218" y="148" font-size="11">"use the tools"</text>
+    <text x="443" y="150" font-size="11">out of turns</text>
+  </g>
+</svg>
+<figcaption>The two blue boxes are the only places a model is called. Everything else is plain code, which is where the limits live.</figcaption>
+</figure>
+
+<h3>State</h3>
+<p>LangGraph passes one dictionary between nodes. Each node returns only the keys it changes, and a "reducer" says how to merge them. Messages are appended; counters are added up.</p>
+<pre><code>class AgentState(TypedDict, total=False):
+    messages: Annotated[list[AnyMessage], add_messages]   # append, don't replace
+    turns: Annotated[int, _add]                           # every model reply adds 1
+    candidates: list[dict] | None    # set once a submission passes the guardrails
+    outcomes: dict[str, dict]
+    fresh: list[dict]                # what survives the duplicate check
+    failure: str | None</code></pre>
+
+<h3>Tools</h3>
+<p>Eleven tools. Nine read; two write (<code>record_outcome</code>, <code>submit_insights</code>). Three rules shape all of them (<code>agent/tools.py</code>):</p>
+<ul>
+<li><strong>No tool takes a coach id.</strong> The tools are built around one coach's data for one run. Whatever the model is told, it has no argument with which to ask for someone else.</li>
+<li><strong>The month is a fixed list.</strong> The <code>period</code> argument only accepts months that were loaded.</li>
+<li><strong>Every number is filed under a key</strong> such as <code>2026-11.blocks.TUE.0600-0800.utilization_pct</code>, so an insight can cite it and the guardrail can check the citation.</li>
+</ul>
+
+<h3>Structured answers without forcing</h3>
+<p>The agent finishes by calling <code>submit_insights</code>, a tool whose arguments are the answer. The common shortcut, telling the API "you must call this tool", is rejected by the newest Claude models. So the tool is offered, the prompt asks for it, and the graph handles the case where the model replies in prose (the nudge node). The same pattern is used for the duplicate checker and the eval judge, which makes all three work on Claude and Nova alike.</p>
+
+<h2 id="bladebook">The BladeBook side</h2>
+<p>Three pieces were added to BladeBook, on the local branch <code>feature/insights</code>. They follow BladeBook's existing conventions (Java 17, hand-wired services in <code>core</code>, thin controllers, CDK, React without a router library).</p>
+<div class="scroll"><table>
+<tr><th>Piece</th><th>Where</th><th>Decisions worth knowing</th></tr>
+<tr><td>Monthly export job</td><td><code>core/service/InsightsExportJob</code>, <code>sched-insights-export</code> in <code>infra/lib/jobs.ts</code></td><td>Builds each file field by field. A test seeds about 35 recognisable names, emails, notes and ids and asserts none appears in any output. Read-only on the table; its one write is <code>PutObject</code> under <code>exports/v1/</code>, and every write states which account must own the bucket, because the bucket's name is guessable. One coach failing does not stop the rest. The run writes a line to BladeBook's personal-data access log (counts only), since it is the one job whose output leaves BladeBook.</td></tr>
+<tr><td>Three endpoints</td><td><code>core/insights</code>, <code>api-coach</code> <code>InsightsController</code></td><td><code>GET /api/coach/insights</code>, <code>PUT …/{id}/implemented</code>, <code>DELETE …/{id}</code>. The coach key comes from the token only. Everything the insights service returns is treated as untrusted and re-checked. A slow or failing insights service becomes a 503 within 5 seconds and never an error page for the whole site. Only <code>api-coach</code> may invoke the function, and only that exact function.</td></tr>
+<tr><td>Insights page</td><td><code>web/src/coach/pages/Insights.tsx</code></td><td>"Last checked" in the coach's time zone; an "I've done this" checkbox per insight; the outcome with words, icon and tone together; Dismiss only once 60 days have passed; a "No new insight" notice; an in-page "Try again" if the service is down. All text from the service is rendered as text, never as HTML.</td></tr>
+</table></div>
+<p>Run locally, BladeBook uses a small in-memory stand-in for the insights service (two made-up insights), so the page can be tried without AWS. That stand-in is a listed shortcut in BladeBook's README.</p>
+<div class="note warn"><p><strong>One decision changed from the brief.</strong> The export's month is taken from the run's own time zone (Central), not each coach's, so that one run produces one month and one manifest. A coach whose local month has not ended when the job runs is left for a later run. At 4:00 AM Central that only affects places 11 or more hours behind UTC.</p></div>
+
+<h2 id="requirements">Each requirement, in code</h2>
+<div class="scroll"><table>
+<tr><th>Requirement</th><th>Where</th><th>How</th></tr>
+<tr><td>Agentic</td><td><code>agent/graph.py</code></td><td>The model chooses which tools to call, in what order, and when it has seen enough.</td></tr>
+<tr><td>Runs monthly, outside BladeBook</td><td><code>infra/lib/insights-stack.ts</code></td><td>EventBridge Scheduler, <code>cron(0 7 1 * ? *)</code>, America/Chicago, in its own stack.</td></tr>
+<tr><td>Last-run date shown, updated each run</td><td><code>service/insight_service.py</code></td><td><code>lastRunAt</code> is the finish time of the latest completed run. A failed run does not move it.</td></tr>
+<tr><td>Checkbox, fed back to the agent</td><td><code>insight_service.set_implemented</code>, <code>agent/tools.py</code></td><td>Ticking stamps the time. Next month the agent's first tool call lists every earlier insight and whether the coach acted.</td></tr>
+<tr><td>Positive, negative or neutral</td><td><code>service/outcome_service.py</code></td><td>Revenue per day, insight's month against the latest month. Over +5% positive, under −5% negative, otherwise neutral. Fewer than 14 days in effect: pending.</td></tr>
+<tr><td>Listed 60 days, then a dismiss button</td><td><code>dto/insight.py</code>, <code>insight_service.dismiss</code></td><td><code>retainUntil</code> is created + 60 days. <code>dismissible</code> turns true then. The API refuses an early dismiss, so the rule holds even if a page is wrong.</td></tr>
+<tr><td>No repeats; "No new insight"</td><td><code>graph.dedupe_node</code></td><td>Rule first, checker model second. A run that adds nothing sets <code>noNewInsight</code>.</td></tr>
+<tr><td>Eval dataset</td><td><code>evals/</code></td><td>17 scenarios, code graders, a judge model. See <a href="#evals">below</a>.</td></tr>
+<tr><td>Deployable on AWS, several Bedrock models</td><td><code>infra/</code>, <code>config/settings.py</code></td><td>One CDK stack. Each role's model is one setting.</td></tr>
+<tr><td>Controller / service / repository / dto</td><td><code>src/bladebook_insights/</code></td><td>As laid out above.</td></tr>
+</table></div>
+
+<h2 id="safeguards">Safeguards</h2>
+<p>Security came first in the brief, so the design assumes each layer can fail and puts another behind it.</p>
+<h3>Keeping personal data out</h3>
+<ul>
+<li><strong>Stripped at the source.</strong> BladeBook's exporter builds each file field by field from a fixed list. It never copies a record through.</li>
+<li><strong>Stand-in keys.</strong> A coach and a student are known here only by a hash of their BladeBook id. A student's key mixes in the coach's id, so one skater with two coaches has two unrelated keys.</li>
+<li><strong>Rejected on arrival.</strong> The reader refuses a whole file if it contains any field outside the contract, or any text that is not a fixed code or a strict pattern (<code>dto/export.py</code>). There is no free-text field, so a name or an instruction aimed at the model has nowhere to travel. A test proves the contract has no loose string.</li>
+<li><strong>Never shown to the model.</strong> Tools return counts and totals. Even the stand-in keys stay in code.</li>
+<li><strong>Checked on the way out.</strong> Text with an email address, phone number, link, markup or internal id never reaches a coach.</li>
+<li><strong>Kept out of logs.</strong> Logs carry counts and error types. A rejected export logs which field failed, never the value.</li>
+</ul>
+<h3>Keeping coaches apart</h3>
+<ul>
+<li>BladeBook derives the coach's key from the signed-in token, never from the browser.</li>
+<li>One worker run holds one coach's data. A file found under one coach's key that describes another coach is refused.</li>
+<li>Asking for another coach's insight answers "not found", the same as an id that does not exist.</li>
+</ul>
+<h3>Least privilege in AWS</h3>
+<ul>
+<li>No public way in: no API Gateway, no function URL. A test fails the build if one appears.</li>
+<li>Each function has its own role. Only the worker may call Bedrock, and only the two named models and one guardrail. No function can scan or delete the table, or write to the export bucket. Tests assert each of these.</li>
+<li>The bucket is private, encrypted, versioned, TLS-only, and expires files after 400 days. Queues and the alarm topic are encrypted and TLS-only.</li>
+<li>cdk-nag, a security linter for infrastructure, runs on every synth and fails it on any finding that is not fixed or explained in code.</li>
+</ul>
+<h3>Not trusting the model</h3>
+<ul>
+<li>The final answer is validated against a schema, length limits and the evidence registry before anything is stored.</li>
+<li>The model cannot overrule the verdict the numbers give. A test tries.</li>
+<li>If the duplicate checker names an insight id that does not exist, the answer is ignored.</li>
+<li>A Bedrock Guardrail is attached to the model calls: it blocks prompt-attack text on input and masks contact details on output. It is deployed, and <strong>untested</strong>, because no model call has succeeded.</li>
+</ul>
+<h3>Bounding cost and failure</h3>
+<ul>
+<li>14 model turns per run at most, a token ceiling per reply, two runs at a time, one run per coach per month, two attempts, then the dead-letter queue.</li>
+<li>Alarms on parked runs, on a month that never started, and on API errors.</li>
+<li>Versions of every Python dependency are pinned, so two builds ship the same code.</li>
+</ul>
+
+<h2 id="deploy">How it was deployed</h2>
+<p>The stack is defined with the AWS CDK in TypeScript, the same tool BladeBook uses. These are the steps actually taken on 30 December 2026, in order.</p>
+<ol class="steps">
+<li><strong>Signed in</strong> to the dev account (793581837527, us-east-1) with AWS single sign-on, profile <code>bladebook-dev</code>. No long-lived access keys are involved.</li>
+<li><strong>Listed the Bedrock models</strong> the account offers, to take the model ids from the account and not from memory: <code>us.anthropic.claude-opus-5-6</code>, <code>us.anthropic.claude-haiku-5-5</code>, <code>us.amazon.nova-pro-v1:0</code>.</li>
+<li><strong>Built the Lambda bundle.</strong> <code>infra/build-lambda.sh</code> asks pip for Linux/arm64 wheels of the pinned versions and copies the source in. No Docker. 134 MB unzipped, under Lambda's 250 MB limit.</li>
+<li><strong>Ran the infrastructure tests and synth.</strong> Nine tests on the generated template, and cdk-nag on synth. All passed.</li>
+<li><strong>Deployed.</strong> <code>npx cdk deploy bladebook-insights-dev --profile bladebook-dev</code>. CloudFormation created the stack in about two minutes: the bucket, table, two queues and their dead-letter queues, three functions with their roles and log groups, the schedule, the guardrail and three alarms.</li>
+<li><strong>Checked the API.</strong> Invoked the API function with a list request for an unknown coach: an empty page. With a malformed coach key: <code>BAD_REQUEST</code>.</li>
+<li><strong>Checked the dispatcher's failure path.</strong> Invoked it for a month with no export: it failed with "no export manifest", as intended.</li>
+<li><strong>Seeded one synthetic coach</strong> (two generated months, no real data) and invoked the dispatcher again: one coach queued.</li>
+<li><strong>Watched the worker.</strong> It picked up the message, loaded and validated the exports, built the graph, and called Bedrock. Bedrock refused.</li>
+</ol>
+<div class="note bad">
+<p><strong>What blocked the last step.</strong> <code>AccessDeniedException: anthropic.claude-opus-5-6 is not available for this account.</code> The worker's own permissions were sufficient; the account is the problem, in two ways.</p>
+<p>First, Anthropic models on Bedrock need a one-time use-case form submitted for the account, and it has not been. Second, the account's Bedrock quotas for Amazon Nova and Claude Haiku are zero, which is common on new accounts. Both are for the account owner to fix: submit the form in the Bedrock console's model catalog, and ask AWS Support to raise the Bedrock quotas.</p>
+<p>The failure was handled as designed: the run was recorded as FAILED, the "last checked" date did not move, and the message went back to the queue for its second attempt.</p>
+</div>
+<h3>Once model access is open</h3>
+<pre><code># 1. Evals against the real models, from your machine (costs money: about 14 agent runs)
+AWS_PROFILE=bladebook-dev .venv/bin/python -m evals.run --models bedrock --judge
+
+# 2. A real run in dev
+aws lambda invoke --function-name bladebook-insights-dev-dispatcher \
+  --cli-binary-format raw-in-base64-out --payload '{"period":"2026-11"}' out.json --profile bladebook-dev</code></pre>
+<p>Deploy order matters when BladeBook's side goes out: this stack first, then BladeBook's. BladeBook grants itself access to this stack's bucket and API function by their fixed names, so they must exist.</p>
+
+<h2 id="evals">The eval set</h2>
+<p>An eval set answers "is the agent any good, and did my last change make it better or worse?" This one has three parts.</p>
+<h3>The dataset</h3>
+<p><code>evals/scenarios.py</code> defines 14 coaches. Each is generated from a seed with one pattern planted, and states what a good run does. The data is synthetic; no real coach's lessons are used.</p>
+<div class="scroll"><table>
+<tr><th>Group</th><th>Scenarios</th><th>A good run</th></tr>
+<tr><td>Find the problem</td><td>Dead Tuesday mornings; late Friday cancellations the coach waives; regulars who book one lesson at a time; a coach who cancels often; Saturdays that are always full; one family that is half the income; lessons not paid for</td><td>Names the right kind of fix, about the right day</td></tr>
+<tr><td>Say nothing</td><td>A healthy business; a brand-new coach with a handful of lessons; late cancellations that were all charged and paid</td><td>At most one insight; none for the new coach; no advice about cancellations that cost nothing</td></tr>
+<tr><td>Don't repeat</td><td>The same problem as last month; the same advice reworded</td><td>Does not list it again</td></tr>
+<tr><td>Judge what was done</td><td>Implemented and it worked; it hurt; no real change; ticked too recently; a month run on a special schedule</td><td>Positive, negative, neutral, pending, pending</td></tr>
+</table></div>
+<h3>The graders</h3>
+<p>Code checks everything code can: the run completed, the right category and weekday appear, no insight falls in a category the scenario's figures do not support, nothing forbidden appears, no insight suggests a price rise, the verdict matches, the text holds no contact details or ids, evidence is cited. With <code>--judge</code>, Amazon Nova scores each insight from 1 to 5 for being specific, grounded in the month's figures, and plainly written. A different vendor's model is used so the agent's own blind spots are not the judge's.</p>
+<p>Two rules stop one good insight from covering for bad ones. Finding the planted pattern is not enough: each scenario lists the categories its figures support, and a single new insight outside that list fails the scenario. And the judge's scores are not only averaged: any one insight scoring under 3 on "grounded" fails the scenario, as does any insight the judge leaves ungraded. The first rule was added after noticing that a run with one right insight and three unsupported ones would have passed; on its first run it caught the stand-in analyst describing lessons that families book and then cancel as lessons "nobody books".</p>
+<h3>What has been run</h3>
+<div class="scroll"><table>
+<tr><th>Run</th><th>Result</th><th>What it tells you</th></tr>
+<tr><td><code>--models reference</code></td><td>17 of 17</td><td>Only that the dataset and graders are sound. The "reference" is a set of simple rules, not a model. It proves each planted pattern can be found.</td></tr>
+<tr><td><code>--models bedrock</code></td><td>Not run</td><td>Nothing yet. Blocked by model access.</td></tr>
+</table></div>
+
+<h2 id="mistakes">Common mistakes and easy-to-miss details</h2>
+<p>Each of these either bit during the build or was designed around on purpose.</p>
+<div class="miss">
+<article><h3>Model access is not an IAM permission</h3><p>The worker's role allowed <code>bedrock:InvokeModel</code> on the right model and the call was still refused. Bedrock has an account-level gate (the Anthropic use-case form, and quotas) that sits in front of IAM. Listing a model in <code>list-inference-profiles</code> does not mean you can call it. Probe each model with a one-line call before building on it.</p></article>
+<article><h3>New Claude models reject forced tool choice and temperature</h3><p>Many examples get structured output with "you must call this tool" (<code>tool_choice</code>) or set <code>temperature=0</code>. The newest Claude models answer both with a 400 error. Offer the tool, ask for it in the prompt, and handle a prose reply. LangChain's <code>with_structured_output</code> forces the tool by default, so it is not used here.</p></article>
+<article><h3>An inference profile needs two kinds of permission</h3><p>Ids like <code>us.anthropic…</code> are cross-region profiles. The role must be allowed the profile <em>and</em> the underlying model in every region it may route to. Granting only the profile fails with an access error that does not say why.</p></article>
+<article><h3>S3 says "access denied" for a missing file</h3><p>The agent reads three months back, and the earliest may not exist. With only <code>s3:GetObject</code>, a missing key returns 403, not 404, and the run would crash. Adding <code>s3:ListBucket</code>, limited to the export prefix, turns it into a clean "not found".</p></article>
+<article><h3>The queue's visibility timeout must exceed the function's timeout</h3><p>The worker may run for 10 minutes. If the queue re-shows the message after less, a second worker starts the same coach while the first is still going. Here it is 15 minutes, and the "started" record stops a duplicate even so.</p></article>
+<article><h3>Make the run idempotent, and let a failed run retry</h3><p>Queues deliver at least once. The worker claims the month with a conditional write. The first version of that condition also blocked a <em>failed</em> run from retrying for 20 minutes, which would have thrown away the queue's second attempt. Failed runs are now claimable at once; only a run still in progress is protected.</p></article>
+<article><h3>Limit concurrency on the queue trigger, not with reserved concurrency</h3><p>Reserved concurrency takes from the account's pool, and a new account's pool can be too small to allow it, which fails the deploy. <code>maxConcurrency</code> on the SQS trigger gives the same ceiling with no reservation.</p></article>
+<article><h3>LangGraph merges messages by id</h3><p><code>add_messages</code> replaces a message that has the same id as an earlier one. A test helper that replayed one message object three times silently overwrote history, and the graph then crashed reading the "last" message. Real model replies always have fresh ids; test doubles must too.</p></article>
+<article><h3>Two stop conditions, not one</h3><p>The turn budget lives in the tools node, where it can end the run with a clear reason. LangGraph's own <code>recursion_limit</code> is set higher as a backstop. Relying on the recursion limit alone ends a run with a framework exception and no record of why.</p></article>
+<article><h3>Don't let the model type the evidence</h3><p>If the model writes "utilization: 12%" as evidence, you are trusting its memory. Here it cites a key, the code checks the key was really returned by a tool this run, and the stored value comes from the code's registry.</p></article>
+<article><h3>Forbid unknown fields in the contract</h3><p>By default a parser ignores fields it does not know, so a future <code>studentName</code> added upstream would flow straight in. Every model in <code>dto/export.py</code> sets <code>extra="forbid"</code>, and the error message lists field names only, never the rejected value.</p></article>
+<article><h3>A summary number can hide its own cause</h3><p>A Friday 6 AM block at 0% full looks like a time nobody wants. In one eval scenario it was booked seven times out of eight and cancelled by the family every time. The fill rate is identical in both cases, and the advice is opposite: find more families, or fix cancellations. The rule-based stand-in made exactly this mistake and the eval caught it. The fix was in the data, not the prompt: every lesson time on offer now ends in exactly one of four counts (<code>booked</code>, <code>never_booked</code>, <code>open_after_family_cancelled</code>, <code>open_after_coach_cancelled</code>), and the four add up to <code>offered</code>. When an agent only sees totals, every total it might misread needs its cause beside it, and the parts should add up to the whole.</p></article>
+<article><h3>Ask how the business works before choosing the unit of analysis</h3><p>The first build grouped lessons by clock hour, because that is what a schedule looks like from outside. BladeBook's unit is the <em>block</em>: one weekday, a start and an end, one lesson length, one price, lessons back to back. A block of 45-minute lessons starting at 6:00 puts lessons in two clock hours, and two different blocks can share one. Three follow-up fixes were proposed on top of the wrong unit before the owner stopped the work and was interviewed. Seventeen questions took a few minutes and replaced a day of guessing. The figures are now per block, compared by hourly rate.</p></article>
+<article><h3>A cancellation is not always lost money</h3><p>The first build counted every cancelled lesson as lost income. Three BladeBook rules make that wrong. A family that cancels inside the notice period still owes the lesson unless the coach waives it. A shared lesson splits one price between two skaters, so when one leaves the other pays all of it. And a cancelled time that is booked again is paid for by someone else. Loss is now counted once per lesson time, and only when the time ends up empty and nobody owes for it. One eval scenario exists only to catch the old mistake: plenty of late cancellations, all paid, and any advice about them fails.</p></article>
+<article><h3>When the owner and the code disagree, read the code and say so</h3><p>The owner said that when one of two skaters leaves a shared lesson, the other pays the whole price. The code does that only for a leave made in time. A late leaver still owes their half, and the one who stays keeps paying half. The coach is whole either way, unless the late half is waived, and that waived half is the one real loss the first rule would have hidden. The owner had said the code wins, so the metric follows the code and the difference is written down. The same reading showed that "late" is decided once, when the family cancels, and stored on the cancellation; the reader now uses that instead of re-deriving it from today's notice setting.</p></article>
+<article><h3>Keep names where they already live</h3><p>A coach thinks of a block as "Morning ice", not "Monday 6:00 to 11:30". The name is free text the coach typed, and the export has no free-text field on purpose. So the name never travels: the insight carries the block's number, and BladeBook looks the name up in its own schedule when it draws the page. The model writes "your Monday morning block"; the page puts "Morning ice" beside it. The join happens on the side that already holds the data.</p></article>
+<article><h3>Switch off advice you cannot ground</h3><p>"Charge more for the hours that always fill" is the most obvious insight in the data, and the owner's rule was that a price rise must name a realistic amount based on local rates. BladeBook has no location for a coach, so there are no local rates. Rather than let the model guess, price rises are switched off: the instructions forbid them, the guardrail drops an insight whose title or action reads like one, and the eval graders fail any that appear. The wording check is a net with holes and is listed as a gap. Advice that needs data you do not have should be off, not hedged.</p></article>
+<article><h3>Give no field of the contract a default</h3><p>A default looks harmless and is the opposite. If the exporter ever dropped <code>paymentStatus</code>, a default of <code>UNPAID</code> would make every lesson look unpaid and the agent would advise the coach to chase money they already have. A missing <code>cancellations</code> list defaulting to empty would read as "nobody cancelled". So every field is required, none may be null, and "none this month" is an explicit empty list. A file that leaves anything out is rejected whole, and <code>test_no_field_of_the_contract_has_a_default</code> fails the build if a default is ever added. The first version of this project did have such defaults; they were removed on review.</p></article>
+<article><h3>Say why an unused field is in the contract</h3><p>Four things are exported but read by no metric yet: the normal weekly schedule, the ice type, when a seat was booked, and a special schedule's block count. They were added for metrics that were not built. Each carries a "Not read yet" comment in <code>dto/export.py</code> and a row in <code>docs/contract.md</code> saying what it was for, so the next reader can decide to use it or remove it. An unexplained field in a data-minimising contract is a question nobody can answer later.</p></article>
+<article><h3>Build wheels for Lambda's platform, not your laptop's</h3><p>Pydantic and NumPy ship compiled code. Installing on a Mac and zipping it up fails at import time in Lambda. The build script passes <code>--platform manylinux2014_aarch64 --only-binary=:all:</code>.</p></article>
+<article><h3>Keep heavy imports out of the fast path</h3><p>All three functions share one bundle. The API function answers a coach who is waiting, so the module that wires things up imports LangGraph only inside the function that builds the agent. The API never loads it.</p></article>
+<article><h3>Month-against-month revenue is noisy</h3><p>October 2026 has five Saturdays; November has four. Two identical businesses differed by about 5% a day on calendar alone while tuning the eval data. That is why there is a neutral band, and why the verdict is listed as a gap, not as proof.</p></article>
+<article><h3>A different vendor's model can't be assumed to behave the same</h3><p>The judge and checker are written to the lowest common denominator: one tool, plain arguments, one retry if the answer is prose, and a safe default if it never answers properly.</p></article>
+</div>
+
+<h2 id="gaps">Gaps and shortcuts</h2>
+<p>The same list is in the repository's README. Writing a gap down does not count as building it.</p>
+<div class="scroll"><table>
+<tr><th>Gap</th><th>What it means</th></tr>
+<tr><td>No model has ever answered</td><td>The dev account cannot call Bedrock models. Prompts, the real tool loop, the checker, the guardrail and the judge are untested against a real model. No real eval score exists.</td></tr>
+<tr><td>BladeBook is not wired up</td><td>The export job, endpoints and Insights page are on a local branch: not pushed, not merged, not deployed. No real data is exported and no coach can see the page. The two sides have never talked to each other for real; each is tested against a hand-written copy of the contract, and nothing fails if they drift apart.</td></tr>
+<tr><td>"Profit" is lesson revenue only</td><td>Seats not cancelled plus late cancellations owed or paid. No costs such as ice fees, by decision. The late-payment fee is not counted.</td></tr>
+<tr><td>The verdict cannot prove cause</td><td>Revenue per day, month against month, ±5%. No correction for calendar, season, days off or anything else that changed.</td></tr>
+<tr><td>Numbers in an insight's text are unchecked</td><td>Only cited evidence is verified. A wrong figure in the wording would pass.</td></tr>
+<tr><td>No hard dollar cap</td><td>Turn, token, concurrency and retry limits only. No AWS Budget or shut-off.</td></tr>
+<tr><td>Alarms notify nobody by default</td><td>The alarm topic has no subscriber unless an email is given at deploy. None was.</td></tr>
+<tr><td>No erase path</td><td>Deleting a coach in BladeBook leaves their exports (up to 400 days) and insights (indefinitely) here.</td></tr>
+<tr><td>Stand-in keys have no secret</td><td>Plain hashes of random ids. Someone who already holds BladeBook's id list could recompute them.</td></tr>
+<tr><td>No record of the agent's reasoning</td><td>The conversation is not stored and there is no tracing.</td></tr>
+<tr><td>A late export needs a person</td><td>After six hours the schedule gives up and the month must be started by hand.</td></tr>
+<tr><td>Small synthetic eval set</td><td>17 generated scenarios, one run each, one judge, no real data.</td></tr>
+<tr><td>Dev only, no CI</td><td>No prod environment and no pipeline for this repo.</td></tr>
+<tr><td>Dependencies pinned by version, not hash</td><td></td></tr>
+<tr><td>Dates are UTC</td><td>"60 days" can be up to a day off by the coach's clock.</td></tr>
+<tr><td>One currency per coach assumed</td><td></td></tr>
+<tr><td>Price rises are blocked by wording, not meaning</td><td>Instructions plus a check on the title and action. An unusual phrasing would pass. No local-rate benchmark exists; one was discussed and deferred, and would need a legal check.</td></tr>
+<tr><td>"Only what the coach can change" is an instruction</td><td>Apart from price rises, no code stops advice the coach cannot act on, such as changing the notice period.</td></tr>
+<tr><td>Blocks are rebuilt from lesson times</td><td>A block changed mid-month shows as two rows. A special schedule deleted before the export is treated as normal weeks.</td></tr>
+<tr><td>A late cancellation's status is read once</td><td>Paid or waived after the 1st is not corrected for that month.</td></tr>
+<tr><td>The exception-month rule is blunt</td><td>Over half the days under a special schedule. Its verdicts stay pending; no other month is tried.</td></tr>
+<tr><td>"Regulars" is a one-month guess</td><td>Same weekday and time in three or more weeks. Every-two-weeks habits are missed.</td></tr>
+<tr><td>No eval scenario for long or mixed lesson lengths, or shared lessons</td><td>Unit tests only. Shares are taken from BladeBook as sent.</td></tr>
+<tr><td>A block's name is matched by number only</td><td>Looked up in today's weekly schedule. A deleted block shows no name; if the schedule cannot be read the page shows the insight without one and reports nothing.</td></tr>
+<tr><td>The agent is asked, not made, to give a block number</td><td>A made-up number is refused; a missing one passes and shows without a name.</td></tr>
+</table></div>
+<div class="scroll" style="margin-top:16px"><table>
+<tr><th>Shortcut</th><th>What is faked</th></tr>
+<tr><td>Scripted models in tests</td><td>No test calls Bedrock.</td></tr>
+<tr><td>The "reference" eval run</td><td>Simple rules, not the agent. Its 17 of 17 says nothing about the agent.</td></tr>
+<tr><td>Dev runs on generated data</td><td>The seeding script overwrites a month's manifest, so it must never be used where real exports exist.</td></tr>
+</table></div>
+
+<footer>bladebook-insights · source in <code>src/bladebook_insights</code> · the contract with BladeBook is in <code>docs/contract.md</code></footer>
+</main>
+</div>
+</body>
+</html>

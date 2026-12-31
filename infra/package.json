@@ -1,0 +1,24 @@
+{
+  "name": "bladebook-insights-infra",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build:lambda": "bash build-lambda.sh",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build:lambda && tsx --test test/*.test.ts",
+    "synth": "cdk synth",
+    "cdk": "cdk"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.200.0",
+    "cdk-nag": "^2.35.0",
+    "constructs": "^10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "aws-cdk": "^2.1020.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0"
+  },
+  "type": "module"
+}
