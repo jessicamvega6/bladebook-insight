@@ -87,7 +87,7 @@ is not running.
 
 ```sh
 python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 216 tests
+.venv/bin/pytest                 # 221 tests
 .venv/bin/ruff check .
 cd infra && npm ci && npm run typecheck && npm test    # 9 infrastructure tests; cdk-nag runs on synth
 ```
@@ -114,6 +114,30 @@ the judge leaves any insight ungraded, if any one insight scores under 3 on "gro
 under 3.5. Reports are written
 to `evals/reports/`.
 
+## CI/CD
+
+`.github/workflows/ci.yml` and `codeql.yml` run on every pull request, on every push to `main`, and weekly.
+`main` is protected: changes arrive by pull request, and every check below must pass on an up-to-date branch.
+
+| Check | What it is |
+|---|---|
+| Lint and SAST (ruff) | Style, plus Bandit's security rules (the `S` set in `pyproject.toml`) |
+| CodeQL | SAST over the Python service, the TypeScript infrastructure and the workflow files |
+| Tests and API fuzzing | pytest with DynamoDB Local, so no repository test is skipped. `tests/test_api_fuzz.py` is the dynamic check: generated requests against the API handler. There is no HTTP endpoint for a web scanner to crawl |
+| Infrastructure | Type check, stack tests, and cdk-nag on the synthesized stack |
+| Agent evals | The eval set on scripted models. Proves the dataset, graders and run service agree; says nothing about a real model |
+| AI agent scan | Semgrep's `p/ai-best-practices` rules (fails on a finding) and Agentic Radar's map of the LangGraph graph (a report in the run's artifacts, not a gate) |
+| Dependency audit | pip-audit on the pinned Lambda bundle, `npm audit` on the infrastructure |
+| Dependency review | Blocks a pull request that adds a dependency with a known high-severity advisory |
+| Secret scan | gitleaks over the whole history |
+
+Not in the pipeline: an attack run against the live agent (prompt injection, jailbreaks). It needs a model
+that answers, and none does yet (G-1).
+
+**Deploy.** The `deploy-dev` job runs `cdk deploy` after every check passes on `main`. It is off until the
+repository variable `AWS_DEPLOY_ROLE_ARN` holds a role in the dev account that trusts GitHub's OIDC provider
+for this repository and may assume the CDK bootstrap roles. It has never run.
+
 ## Deploy
 
 ```sh
@@ -137,7 +161,7 @@ aws lambda invoke --function-name bladebook-insights-dev-dispatcher --cli-binary
 
 | | |
 |---|---|
-| Insights service code, 216 tests, lint | Done, passing |
+| Insights service code, 221 tests, lint | Done, passing |
 | Infrastructure, 9 tests, cdk-nag | Done, passing |
 | Deployed to dev (`bladebook-insights-dev`, account 793581837527, us-east-1) | Done |
 | API, dispatcher, queue, storage verified in dev | Done |

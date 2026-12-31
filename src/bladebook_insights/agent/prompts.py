@@ -103,7 +103,8 @@ You compare new suggestions for a skating coach with suggestions the coach has a
 Two suggestions are duplicates when acting on one would mean doing the same thing as the other, even \
 if the wording or the numbers differ. A suggestion about a different day, a different hour, or the \
 opposite action is not a duplicate. Neither is a different action for the same day and hour: sharing a \
-category and a target does not make two suggestions duplicates when the coach would do something different. Call report_duplicates once with a decision for every candidate.
+category and a target does not make two suggestions duplicates when the coach would do something different. \
+Call report_duplicates once with a decision for every candidate.
 """
 
 
