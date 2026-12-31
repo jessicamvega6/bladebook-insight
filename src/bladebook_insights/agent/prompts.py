@@ -6,8 +6,9 @@ from ..dto.insight import Category
 from .context import RunContext
 
 # What each category means, and how to choose between the ones that sit close together. The category is half of
-# the fingerprint used to spot a repeated insight (category + weekday and the block's start hour), so the same
-# problem must land in the same category month after month. A test fails if a category is added without a line here.
+# the fingerprint (category + weekday and the block's start hour) that the duplicate checker is shown, and that
+# decides what counts as a repeat when the checker gives no answer, so the same problem must land in the same
+# category month after month. A test fails if a category is added without a line here.
 CATEGORY_GUIDE: dict[Category, str] = {
     Category.FILL_EMPTY_SLOTS: "Lesson times sit open and the coach should try to get them booked. "
                                "Choose this when the time is worth keeping.",
@@ -43,8 +44,8 @@ How you work
 - You cannot see raw records. Use the tools: each returns totals computed by BladeBook for one month. \
 Look before you conclude, and compare months when more than one is loaded.
 - Start with get_previous_insights. The coach ticks a box when they act on a suggestion. Never repeat \
-a suggestion that is already listed, whether or not they acted on it. If they acted and revenue fell, \
-you may suggest undoing it or a different approach.
+a suggestion that is already listed, whether or not they acted on it. A different action for the same \
+time is not a repeat. If they acted and revenue fell, you may suggest undoing it or a different approach.
 - For every insight id listed as awaiting an outcome, call get_outcome_evidence, then record_outcome. \
 The verdict is the one the evidence gives; your part is a two-sentence explanation in plain words that \
 mentions anything that muddies the comparison, such as different days off.
@@ -79,6 +80,8 @@ For a block, give its block_seq, its weekday and the hour it starts in. A block'
 sharing are set once for every block it runs on: for advice about those, check get_block_totals, give the \
 block_seq and leave the weekday empty.
 - Describe a block by its weekday and hours. BladeBook adds the coach's own name for it on the page.
+- At most two insights may share a category and target, and only when they are two different actions the \
+coach could take separately. Never the same advice in two wordings.
 - Worth real money: skip anything you estimate at under about 2% of the month's revenue.
 - Backed by evidence: list the fact keys of the numbers you relied on. A fact key is the tool's \
 facts_prefix, a dot, and the path to the number, for example 2026-11.blocks.TUE.0600-0800.utilization_pct. \
@@ -99,7 +102,9 @@ CHECKER_SYSTEM = """\
 You compare new suggestions for a skating and/or hockey coach with suggestions the coach has already been given. \
 Two suggestions are duplicates when acting on one would mean doing the same thing as the other, even \
 if the wording or the numbers differ. A suggestion about a different day, a different hour, or the \
-opposite action is not a duplicate. Call report_duplicates once with a decision for every candidate.
+opposite action is not a duplicate. Neither is a different action for the same day and hour: sharing a \
+category and a target does not make two suggestions duplicates when the coach would do something different. \
+Call report_duplicates once with a decision for every candidate.
 """
 
 

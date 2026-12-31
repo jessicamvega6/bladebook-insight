@@ -7,6 +7,7 @@ after that, whatever still fails is dropped.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -48,6 +49,10 @@ class RecordOutcome(BaseModel):
     explanation: str = Field(min_length=20, max_length=600)
 
 
+# Two insights may share a category and target, so a coach can be given two different actions for the same
+# time: one may not be doable this month. Whether two of them say the same thing is the analyst's to avoid.
+MAX_PER_TARGET = 2
+
 _UNSAFE = [
     ("an email address", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
     ("a phone number", re.compile(r"\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b")),
@@ -88,7 +93,7 @@ def check_submission(raw: dict, ctx: RunContext) -> tuple[list[dict], list[str]]
         return [], [f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors()[:8]]
     problems: list[str] = []
     passed: list[dict] = []
-    seen: set[tuple] = set()
+    seen: Counter[tuple] = Counter()
     if len(submission.insights) > ctx.max_insights:
         problems.append(f"At most {ctx.max_insights} insights; you sent {len(submission.insights)}. Keep the best.")
 
@@ -112,14 +117,16 @@ def check_submission(raw: dict, ctx: RunContext) -> tuple[list[dict], list[str]]
             errors.append("start_hour needs a weekday")
 
         if item.block_seq is not None and item.block_seq not in ctx.block_seqs:
-            errors.append(f"block_seq {item.block_seq} is not one of this month's blocks")   ##could the seq be one of last months and wouldnt that be ok
+            ##could the seq be one of last months and wouldnt that be ok
+            errors.append(f"block_seq {item.block_seq} is not one of this month's blocks")
 
         mark = (item.category, item.weekday, item.start_hour, item.block_seq)   ## need a better name then mark
 
-        if mark in seen:
-            errors.append("same category and target as another insight in this submission")
+        seen[mark] += 1
 
-        seen.add(mark)
+        if seen[mark] > MAX_PER_TARGET:
+            errors.append(f"more than {MAX_PER_TARGET} insights with this category and target; keep the best "
+                          f"{MAX_PER_TARGET}, and only if they are different actions")
 
         if errors:
             problems += [f"insights[{index}]: {message}" for message in errors]

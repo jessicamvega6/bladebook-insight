@@ -5,7 +5,9 @@
 
 `analyst` is the model choosing what to look at. `tools` runs what it asked for, applies the
 guardrails to anything it tries to submit, and counts turns. `dedupe` removes anything the
-coach has already been told, first by rule and then with a second, cheaper model.
+coach has already been told. A second, cheaper model judges that, so a different action for a
+time the coach has already had advice about gets through; the fingerprint rule (same category
+and target) only stands in when that model gives no usable answer.
 """
 
 from __future__ import annotations
@@ -101,21 +103,21 @@ def build_graph(analyst: BaseChatModel, checker: BaseChatModel, ctx: RunContext)
         return {"messages": [HumanMessage(prompts.NUDGE)], "nudges": 1}
 
     def dedupe_node(state: AgentState) -> dict:
-        known = {item.fingerprint: item for item in ctx.previous}
-        fresh, duplicates = [], []
-        for candidate in state.get("candidates") or []:
-            match = known.get(fingerprint(candidate))
-            if match:
-                duplicates.append({"title": candidate["title"], "duplicate_of": match.insightId, "by": "rule"})
-            else:
-                fresh.append(candidate)
+        fresh, duplicates = list(state.get("candidates") or []), []
         usage = {"input_tokens": 0, "output_tokens": 0}
         if fresh and ctx.previous:
             verdicts, usage = _ask_checker(checker_with_tool, fresh, ctx.previous)
+            by = "checker"
+            if verdicts is None:
+                # No judgement to go on, so be strict: anything with the category and target of an old insight goes.
+                known = {item.fingerprint: item.insightId for item in ctx.previous}
+                verdicts = {index: known[fingerprint(candidate)] for index, candidate in enumerate(fresh)
+                            if fingerprint(candidate) in known}
+                by = "rule"
             still_fresh = []
             for index, candidate in enumerate(fresh):
                 if index in verdicts:
-                    duplicates.append({"title": candidate["title"], "duplicate_of": verdicts[index], "by": "checker"})
+                    duplicates.append({"title": candidate["title"], "duplicate_of": verdicts[index], "by": by})
                 else:
                     still_fresh.append(candidate)
             fresh = still_fresh
@@ -145,8 +147,9 @@ def build_graph(analyst: BaseChatModel, checker: BaseChatModel, ctx: RunContext)
     return graph.compile()
 
 
-def _ask_checker(checker, fresh: list[dict], previous: list[Insight]) -> tuple[dict[int, str], dict]:
-    """Asks the checker model which candidates repeat an old insight. Returns {index: insight_id}."""
+def _ask_checker(checker, fresh: list[dict], previous: list[Insight]) -> tuple[dict[int, str] | None, dict]:
+    """Asks the checker model which candidates repeat an old insight. Returns {index: insight_id}, or None
+    when it never gave a usable answer."""
     lines = ["New suggestions:"]
     lines += [f"[{index}] {item['category']} / {fingerprint(item).split('|')[1]}: {item['title']}. "
               f"{item['recommendation']}" for index, item in enumerate(fresh)]
@@ -170,8 +173,7 @@ def _ask_checker(checker, fresh: list[dict], previous: list[Insight]) -> tuple[d
             # An id the checker invented, or an index out of range, is ignored rather than trusted.
             return ({d.candidate: d.duplicate_of for d in report.decisions
                      if d.duplicate_of in ids and d.candidate < len(fresh)}, usage)
-    # The checker never answered properly. Exact repeats are already gone; keep the rest.
-    return {}, usage
+    return None, usage
 
 
 def initial_state(ctx: RunContext) -> AgentState:

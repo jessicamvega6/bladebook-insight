@@ -226,3 +226,44 @@ def test_an_insight_about_one_block_keeps_its_block_number_and_a_made_up_number_
     scenario, service, insights, _ = service_for("healthy-business", analyst=refused)
     assert service.run(scenario.coach_key, PERIOD).rejectedCount == 1
     assert insights.list(scenario.coach_key) == []
+
+
+def two_ways(n):
+    return [good_insight(category="FILL_EMPTY_SLOTS", weekday="TUE", title=f"Fill Tuesday mornings, way {index}")
+            for index in range(n)]
+
+
+def test_two_insights_may_share_a_category_and_target_but_a_third_is_sent_back_then_dropped():
+    def submit(n):
+        return AIMessage(content="", tool_calls=[call("submit_insights", {"insights": two_ways(n)}, 1)])
+
+    scenario, service, insights, _ = service_for("healthy-business", analyst=scripted(SUMMARY, submit(2)))
+    run = service.run(scenario.coach_key, PERIOD)
+    assert (run.newInsightCount, run.rejectedCount) == (2, 0)
+    assert {item.fingerprint for item in insights.list(scenario.coach_key)} == {"FILL_EMPTY_SLOTS|TUE"}
+
+    scenario, service, insights, _ = service_for("healthy-business", analyst=scripted(SUMMARY, *[submit(3)] * 3))
+    run = service.run(scenario.coach_key, PERIOD)
+    assert (run.newInsightCount, run.rejectedCount) == (2, 1)
+
+
+def test_a_different_action_for_a_time_already_advised_on_is_kept_when_the_checker_calls_it_new():
+    new = scripted(AIMessage(content="", tool_calls=[call("ReportDuplicates", {
+        "decisions": [{"candidate": 0, "duplicate_of": None}]})]))
+    submit = AIMessage(content="", tool_calls=[call("submit_insights", {"insights": two_ways(1)}, 1)])
+    scenario, service, insights, _ = service_for("same-problem-as-last-month", analyst=scripted(SUMMARY, submit),
+                                                 checker=new)
+    assert scenario.previous[0].fingerprint == "FILL_EMPTY_SLOTS|TUE"
+    run = service.run(scenario.coach_key, PERIOD)
+    assert (run.newInsightCount, run.duplicateCount) == (1, 0)
+    assert len(insights.list(scenario.coach_key)) == 2
+
+
+def test_when_the_checker_never_answers_the_category_and_target_rule_decides():
+    silent = scripted(*[AIMessage(content="I would rather not say.")] * 2)
+    submit = AIMessage(content="", tool_calls=[call("submit_insights", {"insights": [
+        *two_ways(1), good_insight()]}, 1)])
+    scenario, service, insights, _ = service_for("same-problem-as-last-month", analyst=scripted(SUMMARY, submit),
+                                                 checker=silent)
+    run = service.run(scenario.coach_key, PERIOD)
+    assert (run.newInsightCount, run.duplicateCount) == (1, 1)
