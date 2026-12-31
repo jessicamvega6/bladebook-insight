@@ -113,6 +113,9 @@ jobs:
     name: AI agent scan (Semgrep AI rules, Agentic Radar)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: write   # to add the report link to the pull request's list of checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,9 +129,21 @@ jobs:
       # Maps the LangGraph graph and its tools to known agent weaknesses. A report to read, not a gate.
       - run: agentic-radar scan langgraph -i src/bladebook_insights -o agentic-radar-report.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: report
         with:
-          name: agentic-radar-report
           path: agentic-radar-report.html
+          archive: false   # the HTML file itself, not a zip of it
+      # A line in the pull request's checks whose "Details" link is the report. A pull request from a
+      # fork gets a read-only token, so there the link is skipped and the report stays in the run's artifacts.
+      - name: Link the report from the checks list
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context="Agentic Radar report" \
+            -f description="Open the agent map and its findings" -f target_url="$REPORT_URL"
 
   dependencies:
     name: Dependency audit (pip-audit, npm audit)
