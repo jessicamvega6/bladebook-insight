@@ -87,7 +87,7 @@ is not running.
 
 ```sh
 python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 221 tests
+.venv/bin/pytest                 # 223 tests
 .venv/bin/ruff check .
 cd infra && npm ci && npm run typecheck && npm test    # 9 infrastructure tests; cdk-nag runs on synth
 ```
@@ -126,7 +126,7 @@ to `evals/reports/`.
 | Tests and API fuzzing | pytest with DynamoDB Local, so no repository test is skipped. `tests/test_api_fuzz.py` is the dynamic check: generated requests against the API handler. There is no HTTP endpoint for a web scanner to crawl |
 | Infrastructure | Type check, stack tests, and cdk-nag on the synthesized stack |
 | Agent evals | The eval set on scripted models. Proves the dataset, graders and run service agree; says nothing about a real model |
-| AI agent scan | Semgrep's `p/ai-best-practices` rules (fails on a finding) and Agentic Radar's map of the LangGraph graph (a report in the run's artifacts, not a gate) |
+| AI agent scan | Semgrep's `p/ai-best-practices` rules, and Agentic Radar's scan of the LangGraph graph and its tools. Either fails the build on a finding. Radar's report is linked from the pull request's checks ("Agentic Radar report"). It lists the agent's tools by their `@tool` decorator and raises a finding for a ready-made tool of a risky kind (a shell or code interpreter, web search, a document loader, another model); it does not judge what the agent's own tools do |
 | Dependency audit | pip-audit on the pinned Lambda bundle, `npm audit` on the infrastructure |
 | Dependency review | Blocks a pull request that adds a dependency with a known high-severity advisory |
 | Secret scan | gitleaks over the whole history |
@@ -161,7 +161,7 @@ aws lambda invoke --function-name bladebook-insights-dev-dispatcher --cli-binary
 
 | | |
 |---|---|
-| Insights service code, 221 tests, lint | Done, passing |
+| Insights service code, 223 tests, lint | Done, passing |
 | Infrastructure, 9 tests, cdk-nag | Done, passing |
 | Deployed to dev (`bladebook-insights-dev`, account 793581837527, us-east-1) | Done |
 | API, dispatcher, queue, storage verified in dev | Done |

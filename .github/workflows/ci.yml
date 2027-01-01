@@ -124,26 +124,42 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install semgrep==1.190.0 agentic-radar==0.14.2
-      # Fails the build on a finding: hardcoded model keys, unsafe LangChain use, missing guardrails.
-      - run: semgrep scan --config p/ai-best-practices --error --metrics=off src evals scripts
-      # Maps the LangGraph graph and its tools to known agent weaknesses. A report to read, not a gate.
+      # Maps the LangGraph graph and its tools to known agent weaknesses: once as the page to read,
+      # once as the data the gate below checks.
       - run: agentic-radar scan langgraph -i src/bladebook_insights -o agentic-radar-report.html
+      - run: agentic-radar scan langgraph -i src/bladebook_insights -o agentic-radar-graph.json --export-graph-json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: report
         with:
           path: agentic-radar-report.html
           archive: false   # the HTML file itself, not a zip of it
-      # A line in the pull request's checks whose "Details" link is the report. A pull request from a
-      # fork gets a read-only token, so there the link is skipped and the report stays in the run's artifacts.
+      # Decided here, failed at the end of the job, so the report is linked and Semgrep still runs either way.
+      - name: Check the scan for findings
+        id: gate
+        continue-on-error: true
+        run: python scripts/check_agent_scan.py agentic-radar-graph.json
+      # A line in the pull request's checks whose "Details" link is the report, red when the scan found
+      # something. A pull request from a fork gets a read-only token, so there the link is skipped and the
+      # report stays in the run's artifacts.
       - name: Link the report from the checks list
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+          STATE: ${{ steps.gate.outcome == 'success' && 'success' || 'failure' }}
+          SAYS: ${{ steps.gate.outcome == 'success' && 'No findings. Open the agent map' || 'Findings. Open the report to read them' }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context="Agentic Radar report" \
-            -f description="Open the agent map and its findings" -f target_url="$REPORT_URL"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context="Agentic Radar report" \
+            -f description="$SAYS" -f target_url="$REPORT_URL"
+      # Fails the build on a finding: hardcoded model keys, unsafe LangChain use, missing guardrails.
+      - run: semgrep scan --config p/ai-best-practices --error --metrics=off src evals scripts
+        if: ${{ !cancelled() }}
+      - name: Fail on an Agentic Radar finding
+        if: ${{ !cancelled() && steps.gate.outcome != 'success' }}
+        run: |
+          echo "Agentic Radar found a weakness in the agent. See the step 'Check the scan for findings'."
+          exit 1
 
   dependencies:
     name: Dependency audit (pip-audit, npm audit)
