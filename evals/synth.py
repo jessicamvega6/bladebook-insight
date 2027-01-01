@@ -16,6 +16,8 @@ from bladebook_insights.dto.export import ExportSnapshot
 
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 NOTICE_HOURS = 24  # every synthetic coach asks for a day's notice
+LATE_FEE_AFTER_DAYS = 14  # and, with the late-payment fee on, charges it after two weeks
+EXPORT_DAY = 28  # the day of the month every synthetic export is generated on
 
 
 def key(label: str) -> str:
@@ -46,6 +48,9 @@ class Shape:
     students: int = 14
     star_student_share: float = 0.0  # one student takes this share of all booked slots
     unpaid_rate: float = 0.05
+    # False: families pay before the late-payment fee is due, so only lessons from the last two weeks before
+    # the export are still unpaid. True: a lesson stays unpaid however old it is, which makes payments overdue.
+    unpaid_goes_overdue: bool = False
     slots_per_hour: int = 2
 
 
@@ -109,17 +114,18 @@ def snapshot(coach: str, period: str, shape: Shape, seed: int = 7) -> ExportSnap
                     status = "BOOKED"
                     seats.append({**row, "studentKey": student, "shareMinor": price, "status": "CHECKED_IN",
                                   "bookedAt": _iso(starts - timedelta(days=rng.choice([3, 7, 14, 21]))),
-                                  "paymentStatus": "UNPAID" if rng.random() < shape.unpaid_rate else "PAID",
+                                  "paymentStatus": "UNPAID" if rng.random() < shape.unpaid_rate and (
+                                      shape.unpaid_goes_overdue or EXPORT_DAY - day <= LATE_FEE_AFTER_DAYS) else "PAID",
                                   "recurringEveryWeeks": int(rng.random() < 0.6 and not regular)})
                 lesson_times.append({**row, "priceMinor": price, "maxSkaters": 1,
                                      "seatsTaken": 1 if status == "BOOKED" else 0, "status": status,
                                      "blockSeq": hours.index(hour) + 1, "iceType": "BFSC_FREESTYLE"})
     return ExportSnapshot.model_validate({
         "schemaVersion": 1, "coachKey": key(coach), "period": period, "timezone": "America/Chicago",
-        "currency": "USD", "generatedAt": f"{period}-28T06:00:00Z",
+        "currency": "USD", "generatedAt": f"{period}-{EXPORT_DAY}T06:00:00Z",
         "settings": {"requiredNoticeHours": NOTICE_HOURS, "lateFeeEnabled": shape.late_fee_on,
                      "lateFeeMinor": 1000 if shape.late_fee_on else 0,
-                     "lateFeeAfterDays": 14 if shape.late_fee_on else 0},
+                     "lateFeeAfterDays": LATE_FEE_AFTER_DAYS if shape.late_fee_on else 0},
         "weeklySchedule": [{"weekday": day, "seq": hours.index(hour) + 1, "start": f"{hour:02d}:00",
                             "end": _iso(datetime(year, month, 1, hour)
                                         + timedelta(minutes=shape.block_minutes.get((day, hour), 60)))[11:16],

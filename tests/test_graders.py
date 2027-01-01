@@ -99,7 +99,8 @@ def test_the_judges_is_shown_every_tool_figures_for_the_month_not_only_the_summa
 
     assert len(seen) == len(result.new_insights) >= 1  # one judge call per insight
     figures = graders.figures(scenario.snapshots, PERIOD)
-    assert set(figures) == {"summary", "blocks", "block_totals", "cancellations", "pricing", "students", "time_off"}
+    assert set(figures) == {"summary", "blocks", "block_totals", "cancellations", "pricing", "students", "payments",
+                            "time_off"}
     unpaid = figures["students"]["unpaid_lessons"]
     assert unpaid > 0 and "unpaid_lessons" not in figures["summary"]
     assert all(f'"unpaid_lessons":{unpaid}' in prompt for prompt in seen)

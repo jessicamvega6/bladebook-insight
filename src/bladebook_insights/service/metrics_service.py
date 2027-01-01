@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import calendar
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..dto.export import CancelCause, Cancellation, Charge, ExportSnapshot, LessonStatus, LessonTime, PaymentStatus, Weekday
 
@@ -30,6 +31,8 @@ OWED = (Charge.UNPAID, Charge.PAID)
 EXCEPTION_MONTH_PCT = 50.0
 # A skater with no repeating booking who takes the same weekday and time in at least this many weeks.
 REGULAR_WEEKS = 3
+# A coach with the late-payment fee off has named no deadline, so payment counts as overdue after this many days.
+OVERDUE_DAYS_WITHOUT_FEE = 14
 
 Slot = tuple[str, str]  # (date, start): one lesson time
 
@@ -384,6 +387,60 @@ def students(snapshot: ExportSnapshot, previous: ExportSnapshot | None) -> dict:
         "unpaid_value_minor": sum(seat.shareMinor for seat in unpaid),
         "unpaid_pct": _pct(len(unpaid), len(snapshot.seats)),
         "late_payment_fee": "on" if snapshot.settings.lateFeeEnabled else "off",
+    }
+
+
+def taken_on(snapshot: ExportSnapshot) -> date:
+    """The coach's local date when the export was generated: the day its payment statuses were true."""
+    moment = datetime.fromisoformat(snapshot.generatedAt.replace("Z", "+00:00"))
+    try:
+        return moment.astimezone(ZoneInfo(snapshot.timezone)).date()
+    except ZoneInfoNotFoundError:
+        return moment.date()
+
+
+def payments(snapshot: ExportSnapshot) -> dict:
+    """What families still owe, split by whether it is overdue, so normal lag is not read as a collection problem.
+
+    Owed: a lesson that was taught and a late cancellation the coach did not waive. Overdue: still unpaid more
+    days after the lesson's date than the coach's late-payment fee allows (the export carries no other due
+    date), or than OVERDUE_DAYS_WITHOUT_FEE when the fee is off. Ages are counted to the day the export was made.
+    """
+    settings = snapshot.settings
+    allowed = settings.lateFeeAfterDays if settings.lateFeeEnabled else OVERDUE_DAYS_WITHOUT_FEE
+    as_of = taken_on(snapshot)
+    lessons = [seat for seat in snapshot.seats if seat.paymentStatus is PaymentStatus.UNPAID]
+    late = [item for item in snapshot.cancellations if item.charge is Charge.UNPAID]
+
+    def age(row) -> int:
+        return (as_of - date.fromisoformat(row.date)).days
+
+    def total(rows: list) -> dict:
+        return {"count": len(rows), "value_minor": sum(row.shareMinor for row in rows)}
+
+    def overdue(rows: list) -> list:
+        return [row for row in rows if age(row) > allowed]
+
+    def in_time(rows: list) -> list:
+        return [row for row in rows if age(row) <= allowed]
+
+    owed = lessons + late
+    return {
+        "period": snapshot.period,
+        "as_of": as_of.isoformat(),
+        "late_payment_fee": "on" if settings.lateFeeEnabled else "off",
+        "late_payment_fee_minor": settings.lateFeeMinor,
+        "overdue_after_days": allowed,
+        "unpaid": total(owed),
+        "overdue": total(overdue(owed)),
+        "not_yet_overdue": total(in_time(owed)),
+        "overdue_pct_of_revenue": _pct(total(overdue(owed))["value_minor"], revenue_minor(snapshot)),
+        "oldest_unpaid_days": max((age(row) for row in owed), default=0),
+        "students_with_overdue_payments": len({row.studentKey for row in overdue(owed)}),
+        "lessons_overdue": total(overdue(lessons)),
+        "lessons_not_yet_overdue": total(in_time(lessons)),
+        "late_cancellations_overdue": total(overdue(late)),
+        "late_cancellations_not_yet_overdue": total(in_time(late)),
     }
 
 

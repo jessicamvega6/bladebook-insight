@@ -100,7 +100,7 @@ figures for the month the advice reports on and one piece of advice. Grade only 
 the figures. Be strict: give a 5 only when there is nothing to fix. Call Grade once.
 
 The figures are everything the adviser could look up for that month. Money is in cents (names ending \
-_minor). They come in seven sections:
+_minor). They come in eight sections:
 - summary: revenue, lessons offered and booked, utilization, cancellations and the coach's settings.
 - blocks: one row per block of the weekly schedule, keyed WEEKDAY.HHMM-HHMM (start-end). offered equals \
 booked + never_booked + open_after_family_cancelled + open_after_coach_cancelled.
@@ -110,6 +110,8 @@ waived, and what cancellations cost.
 - pricing: hourly rates across the blocks, full blocks against quiet ones.
 - students: counts only: new, lapsed and retained students, revenue concentration, repeating bookings, \
 regulars who book one lesson at a time, and unpaid lessons.
+- payments: what families still owed on the day the figures were taken (as_of), split into overdue (unpaid \
+more than overdue_after_days after the lesson) and not yet overdue.
 - time_off: days off, days under a special schedule, and what the coach's own cancellations cost.
 
 Each piece of evidence the advice cites is a key and a value. A key for this month reads \
@@ -134,6 +136,7 @@ def figures(snapshots: list[ExportSnapshot], period: str) -> dict:
         "cancellations": metrics.cancellation_breakdown(month),
         "pricing": metrics.pricing(month),
         "students": metrics.students(month, months[earlier[-1]] if earlier else None),
+        "payments": metrics.payments(month),
         "time_off": metrics.time_off(month),
     }
 

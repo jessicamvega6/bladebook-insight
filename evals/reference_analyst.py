@@ -36,7 +36,8 @@ def analyst_script(period: str):
             return AIMessage(content="", tool_calls=[
                 _call("get_previous_insights", {}, n), _call("get_summary", {"period": period}, n + 1),
                 _call("get_blocks", {"period": period}, n + 2), _call("get_cancellations", {"period": period}, n + 3),
-                _call("get_pricing", {"period": period}, n + 4), _call("get_students", {"period": period}, n + 5)])
+                _call("get_pricing", {"period": period}, n + 4), _call("get_students", {"period": period}, n + 5),
+                _call("get_payments", {"period": period}, n + 6)])
         waiting = by_tool["get_previous_insights"]["awaiting_outcome"]
         evidence = {v["insight_id"]: v for k, v in results.items() if k.startswith("get_outcome_evidence")}
         if waiting and not evidence:
@@ -59,7 +60,8 @@ def analyst_script(period: str):
 
 def _insights(period: str, by_tool: dict, listed: set) -> list[dict]:
     summary, blocks = by_tool["get_summary"]["data"], by_tool["get_blocks"]["data"]
-    cancels, pricing, students = (by_tool[name]["data"] for name in ("get_cancellations", "get_pricing", "get_students"))
+    cancels, pricing, students, payments = (by_tool[name]["data"] for name in (
+        "get_cancellations", "get_pricing", "get_students", "get_payments"))
     found: list[dict] = []
 
     def add(category: str, weekday: str | None, title: str, evidence: list[str], hour: int | None = None,
@@ -99,9 +101,10 @@ def _insights(period: str, by_tool: dict, listed: set) -> list[dict]:
     if students["top_student_revenue_share_pct"] >= 35:
         add("CONCENTRATION_RISK", None, "Spread your income across more families",
             [f"{period}.students.top_student_revenue_share_pct"])
-    if students["unpaid_pct"] >= 25:
-        add("COLLECT_PAYMENTS", None, "Collect for the lessons already taught",
-            [f"{period}.students.unpaid_value_minor"])
+    # Unpaid is not overdue: only money past the coach's own deadline is worth chasing.
+    if payments["overdue_pct_of_revenue"] >= 10:
+        add("COLLECT_PAYMENTS", None, "Collect the payments that are overdue",
+            [f"{period}.payments.overdue.value_minor"])
     return found
 
 

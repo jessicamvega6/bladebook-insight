@@ -29,8 +29,9 @@ CATEGORY_GUIDE: dict[Category, str] = {
                         "regular who books one lesson at a time onto a repeating booking belongs here.",
     Category.CONCENTRATION_RISK: "Too much of the income depends on one or a few skaters. Choose this over "
                                  "RETENTION when the risk is the dependence itself, not skaters leaving.",
-    Category.COLLECT_PAYMENTS: "Lessons already taught, or late cancellations that are owed, have not been paid "
-                               "for. Suggest the late-payment fee only when it is off.",
+    Category.COLLECT_PAYMENTS: "Lessons already taught, or late cancellations that are owed, are overdue. Check "
+                               "get_payments first: money that is unpaid but not yet overdue is the normal wait "
+                               "for payment, not a problem. Suggest the late-payment fee only when it is off.",
 }
 
 _CATEGORY_LINES = "\n".join(f"- {category.value}: {meaning}" for category, meaning in CATEGORY_GUIDE.items())

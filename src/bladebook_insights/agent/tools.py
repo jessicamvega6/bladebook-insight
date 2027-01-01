@@ -104,8 +104,15 @@ def build_tools(ctx: RunContext) -> list[StructuredTool]:
                 "Compare blocks by hourly rate, never by lesson price: lesson lengths differ.",
                 lambda period: metrics.pricing(ctx.snapshots[period])),
         monthly("students", "Counts only: new, lapsed and retained students, revenue concentration, repeating "
-                "bookings, regulars who book one lesson at a time, and unpaid lessons.",
+                "bookings, regulars who book one lesson at a time, and unpaid lessons (get_payments says how "
+                "many of those are overdue).",
                 students),
+        monthly("payments", "What families still owed on the day the figures were taken (as_of), for lessons "
+                "taught and for late cancellations the coach did not waive, split into overdue and not yet overdue. "
+                "Overdue means unpaid more than overdue_after_days after the lesson: the coach's own late-payment "
+                "fee deadline, or 14 days when the fee is off. Only overdue money is a collection problem; the rest "
+                "is the normal wait between a lesson and its payment.",
+                lambda period: metrics.payments(ctx.snapshots[period])),
         monthly("time_off", "Days off, days under a special schedule, and what the coach's own cancellations cost.",
                 lambda period: metrics.time_off(ctx.snapshots[period])),
         StructuredTool.from_function(compare, name="compare_months", args_schema=NoArgs,

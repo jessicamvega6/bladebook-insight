@@ -87,16 +87,17 @@ is not running.
 
 ```sh
 python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 216 tests
+.venv/bin/pytest                 # 223 tests
 .venv/bin/ruff check .
 cd infra && npm ci && npm run typecheck && npm test    # 9 infrastructure tests; cdk-nag runs on synth
 ```
 
 ## Evals
 
-`evals/scenarios.py` is the dataset: 17 synthetic coaches, each with a planted pattern (dead Tuesday mornings,
+`evals/scenarios.py` is the dataset: 18 synthetic coaches, each with a planted pattern (dead Tuesday mornings,
 late Friday cancellations the coach waives, the same cancellations already paid for where advice is the failure,
-regulars who book one lesson at a time, a healthy business where the right answer is nothing, a repeat of last
+regulars who book one lesson at a time, lessons unpaid but not yet overdue where advice to collect is the
+failure, a healthy business where the right answer is nothing, a repeat of last
 month, implemented insights that helped, hurt, did nothing, are too recent to judge, or fall in a month run on
 a special schedule) and what a good run does.
 
@@ -110,8 +111,8 @@ Code grades what code can check (right kind of advice about the right day, nothi
 scenario's figures do not support, no price rise, no repeats, right verdict, no contact details or ids in the
 text, evidence cited). With `--judge`, a model from a different vendor (Amazon
 Nova) scores each insight for being specific, grounded in the figures, and plainly written. The judge is shown,
-for the reported month, everything the analyst's seven data tools return (summary, blocks, block totals,
-cancellations, pricing, students, time off) and the insight with its cited evidence; it is not shown the
+for the reported month, everything the analyst's eight data tools return (summary, blocks, block totals,
+cancellations, pricing, students, payments, time off) and the insight with its cited evidence; it is not shown the
 analyst's instructions, its conversation or the scenario's expected answer, and it sees no earlier month, so a
 cited figure for another month is taken as given. Scores from before the judge saw more than the summary are not
 comparable with later ones. A scenario fails if
@@ -142,7 +143,7 @@ aws lambda invoke --function-name bladebook-insights-dev-dispatcher --cli-binary
 
 | | |
 |---|---|
-| Insights service code, 216 tests, lint | Done, passing |
+| Insights service code, 223 tests, lint | Done, passing |
 | Infrastructure, 9 tests, cdk-nag | Done, passing |
 | Deployed to dev (`bladebook-insights-dev`, account 793581837527, us-east-1) | Done |
 | API, dispatcher, queue, storage verified in dev | Done |
@@ -169,7 +170,7 @@ What this build leaves out (**gaps**) or fakes (**shortcuts**). Writing a gap do
 | G-9 | **Stand-in keys are plain SHA-256 hashes, with no secret.** They are hashes of random UUIDs, so they cannot be reversed by guessing; but someone who already holds BladeBook's list of coach or student IDs could recompute the keys. A keyed hash (HMAC with a secret in Secrets Manager) would close that. |
 | G-10 | **The agent's conversation is not kept.** Only counts and token totals are logged, to keep data out of logs. So there is no record of why a given insight was produced beyond its cited evidence, and no tracing. |
 | G-11 | **A late export is not picked up automatically after six hours.** If BladeBook's export has not landed by 1:00 PM on the 1st, the schedule gives up, an alarm fires, and someone must start the month by hand. |
-| G-12 | **The eval set is small and synthetic.** 17 generated scenarios, one run each (no repeat runs to measure variation), one judge model, no real coach's data, and no human-labelled examples. |
+| G-12 | **The eval set is small and synthetic.** 18 generated scenarios, one run each (no repeat runs to measure variation), one judge model, no real coach's data, and no human-labelled examples. |
 | G-13 | **Dev only.** No prod environment is defined, and there is no CI pipeline for this repo. |
 | G-14 | **Dependencies are pinned by version, not by hash** (`infra/requirements-lambda.txt`). |
 | G-15 | **Dates in insights are UTC.** "60 days" and "implemented at" are measured in UTC, not the coach's time zone, so the dismiss button can appear up to a day early or late by the coach's clock. The two-week minimum before a verdict has the same looseness. |
@@ -191,5 +192,5 @@ What this build leaves out (**gaps**) or fakes (**shortcuts**). Writing a gap do
 | ID | What |
 |---|---|
 | SC-1 | **Tests use scripted models.** `ScriptedChatModel` plays back prepared replies; no test calls Bedrock. |
-| SC-2 | **`evals.run --models reference` is not the agent.** It is a rule-based stand-in that proves each scenario's pattern can be found and that the graders work. Its 17/17 says nothing about the real agent. |
+| SC-2 | **`evals.run --models reference` is not the agent.** It is a rule-based stand-in that proves each scenario's pattern can be found and that the graders work. Its 18/18 says nothing about the real agent. |
 | SC-3 | **Dev runs on generated data.** `scripts/seed_synthetic_export.py` uploads synthetic months. It overwrites a month's manifest, so it must not be used in an environment with real exports. |

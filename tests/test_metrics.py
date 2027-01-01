@@ -246,3 +246,36 @@ def test_students_are_counted_not_listed():
 
 def test_time_off_days_are_clipped_to_the_month():
     assert metrics.time_off_days(month(time_off=[("2026-10-28", "2026-11-02"), ("2026-11-02", "2026-11-03")])) == 3
+
+
+def test_unpaid_is_split_into_overdue_and_the_normal_wait_for_payment():
+    # Exported at 05:00 UTC on 1 December, which is still 30 November for the coach. With the fee due after
+    # 14 days, a lesson on 16 November is exactly 14 days old and not overdue yet; one on the 15th is.
+    data = month(seats=[seat("2026-11-03", "06:00", A, paid="UNPAID"), seat("2026-11-15", "06:00", B, paid="UNPAID"),
+                        seat("2026-11-16", "06:00", B, paid="UNPAID"), seat("2026-11-24", "06:00", C, paid="UNPAID"),
+                        seat("2026-11-04", "06:00", C), seat("2026-11-05", "06:00", C, paid="WAIVED")],
+                 cancellations=[cancel("2026-11-06", "FAMILY", 2, A, charge="UNPAID"),
+                                cancel("2026-11-27", "FAMILY", 2, C, charge="UNPAID"),
+                                cancel("2026-11-07", "FAMILY", 2, C, charge="PAID"),
+                                cancel("2026-11-09", "FAMILY", 2, C, charge="WAIVED")])
+    found = metrics.payments(data)
+    assert (found["as_of"], found["overdue_after_days"], found["late_payment_fee"]) == ("2026-11-30", 14, "on")
+    assert found["unpaid"] == {"count": 6, "value_minor": 24000}
+    assert found["overdue"] == {"count": 3, "value_minor": 12000}
+    assert found["not_yet_overdue"] == {"count": 3, "value_minor": 12000}
+    assert (found["lessons_overdue"]["count"], found["lessons_not_yet_overdue"]["count"]) == (2, 2)
+    assert (found["late_cancellations_overdue"]["count"], found["late_cancellations_not_yet_overdue"]["count"]) == (1, 1)
+    assert (found["oldest_unpaid_days"], found["students_with_overdue_payments"]) == (27, 2)
+    assert found["overdue_pct_of_revenue"] == metrics._pct(12000, metrics.revenue_minor(data))
+    assert A not in str(found) and B not in str(found)
+
+
+def test_with_the_late_fee_off_payment_is_overdue_after_two_weeks_and_nothing_owed_is_all_zeroes():
+    data = month(seats=[seat("2026-11-03", "06:00", A, paid="UNPAID"), seat("2026-11-24", "06:00", A, paid="UNPAID")],
+                 fee=False)
+    found = metrics.payments(data)
+    assert (found["late_payment_fee"], found["overdue_after_days"]) == ("off", metrics.OVERDUE_DAYS_WITHOUT_FEE)
+    assert (found["overdue"]["count"], found["not_yet_overdue"]["count"]) == (1, 1)
+    empty = metrics.payments(month(seats=[seat("2026-11-03", "06:00", A)]))
+    assert empty["unpaid"] == empty["overdue"] == {"count": 0, "value_minor": 0}
+    assert (empty["oldest_unpaid_days"], empty["overdue_pct_of_revenue"]) == (0, 0.0)
