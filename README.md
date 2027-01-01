@@ -87,7 +87,7 @@ is not running.
 
 ```sh
 python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 223 tests
+.venv/bin/pytest                 # 225 tests
 .venv/bin/ruff check .
 cd infra && npm ci && npm run typecheck && npm test    # 9 infrastructure tests; cdk-nag runs on synth
 ```
@@ -143,7 +143,7 @@ aws lambda invoke --function-name bladebook-insights-dev-dispatcher --cli-binary
 
 | | |
 |---|---|
-| Insights service code, 223 tests, lint | Done, passing |
+| Insights service code, 225 tests, lint | Done, passing |
 | Infrastructure, 9 tests, cdk-nag | Done, passing |
 | Deployed to dev (`bladebook-insights-dev`, account 793581837527, us-east-1) | Done |
 | API, dispatcher, queue, storage verified in dev | Done |

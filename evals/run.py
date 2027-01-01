@@ -14,6 +14,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from bladebook_insights.agent import version
 from bladebook_insights.config.settings import Settings
 from bladebook_insights.repository.memory import MemoryExports, MemoryInsights, MemoryRuns
 from bladebook_insights.service.run_service import RunService
@@ -92,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         "analyst": settings.analyst_model_id if args.models == "bedrock" else "reference rules (not a model)",
         "checker": settings.checker_model_id if args.models == "bedrock" else "reference rules (not a model)",
         "judge": settings.judge_model_id if judge_model else None,
+        "agent": version.stamp(),
         "passed": passed, "total": len(results), "passRate": round(rate, 3),
         "inputTokens": sum(r.input_tokens for r in results), "outputTokens": sum(r.output_tokens for r in results),
         "results": [{**asdict(r), "passed": r.passed} for r in results],

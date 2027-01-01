@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
+from ..agent import version
 from ..agent.context import RunContext
 from ..agent.graph import build_graph, initial_state
 from ..config.settings import Settings
@@ -37,7 +38,8 @@ class RunService:
         """Returns the finished run, or None if this month was already done or is in progress."""
         now = self._clock()
         run = Run(coachKey=coach_key, period=period, status=RunStatus.STARTED, startedAt=iso(now),
-                  models={"analyst": self._settings.analyst_model_id, "checker": self._settings.checker_model_id})
+                  models={"analyst": self._settings.analyst_model_id, "checker": self._settings.checker_model_id},
+                  agent=version.stamp())
         # Idempotency: a redelivered queue message or a second schedule firing must not pay
         # for the model twice or list the same insights twice.
         if not self._runs.start(run, stale_before=iso(now - STALE_AFTER)):
