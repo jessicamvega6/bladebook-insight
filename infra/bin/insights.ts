@@ -1,4 +1,4 @@
-import { App, Aspects } from 'aws-cdk-lib';
+import { App, Validations } from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { ENVIRONMENTS, prefix } from '../lib/config.js';
 import { InsightsStack } from '../lib/insights-stack.js';
@@ -17,4 +17,4 @@ new InsightsStack(app, prefix(envName), {
 });
 
 // cdk-nag fails the synth on any security finding that has not been fixed or explained.
-Aspects.of(app).add(new AwsSolutionsChecks({ verbose: true }));
+Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));

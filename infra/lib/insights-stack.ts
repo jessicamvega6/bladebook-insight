@@ -1,11 +1,10 @@
 import {
-  Duration, RemovalPolicy, Stack, StackProps, CfnOutput,
+  Duration, RemovalPolicy, Stack, StackProps, CfnOutput, Validations,
   aws_bedrock as bedrock, aws_cloudwatch as cloudwatch, aws_cloudwatch_actions as actions,
   aws_dynamodb as dynamodb, aws_iam as iam, aws_lambda as lambda, aws_lambda_event_sources as sources,
   aws_logs as logs, aws_s3 as s3, aws_scheduler as scheduler, aws_sns as sns,
   aws_sns_subscriptions as subscriptions, aws_sqs as sqs,
 } from 'aws-cdk-lib';
-import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
 import * as path from 'node:path';
 import { EnvConfig, apiFunctionName, exportBucketName, prefix } from './config.js';
@@ -227,14 +226,14 @@ export class InsightsStack extends Stack {
     new CfnOutput(this, 'GuardrailId', { value: guardrail.attrGuardrailId });
 
     // ---- cdk-nag findings that are decisions, each with its reason -------------------------------
-    NagSuppressions.addResourceSuppressions(exportsBucket, [{
+    Validations.of(exportsBucket).acknowledge({
       id: 'AwsSolutions-S1',
       reason: 'No server access log: the bucket has one writer and two readers, all named roles in this account.',
-    }]);
-    NagSuppressions.addResourceSuppressions([deadLetters, scheduleDeadLetters], [{
-      id: 'AwsSolutions-SQS3', reason: 'These are the dead-letter queues.',
-    }]);
-    NagSuppressions.addStackSuppressions(this, [
+    });
+    for (const queue of [deadLetters, scheduleDeadLetters]) {
+      Validations.of(queue).acknowledge({ id: 'AwsSolutions-SQS3', reason: 'These are the dead-letter queues.' });
+    }
+    Validations.of(this).acknowledge(
       {
         id: 'AwsSolutions-IAM5',
         reason: 'Wildcards are limited to: objects under exports/v1/ in one bucket; the region part of two named '
@@ -242,6 +241,6 @@ export class InsightsStack extends Stack {
           + 'versions of one function.',
       },
       { id: 'AwsSolutions-L1', reason: 'Python 3.13 is the newest runtime the pinned wheels are built for.' },
-    ]);
+    );
   }
 }
