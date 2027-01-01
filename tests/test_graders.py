@@ -1,6 +1,11 @@
+from langchain_core.messages import AIMessage
+
+from bladebook_insights.agent.models import ScriptedChatModel
+from bladebook_insights.config.settings import Settings
 from bladebook_insights.dto.insight import Fact, Insight, Run, RunStatus, Target
-from evals import graders
-from evals.scenarios import Expect, Scenario
+from evals import graders, reference_analyst
+from evals.run import run_scenario
+from evals.scenarios import PERIOD, Expect, Scenario, scenarios
 
 COACH = "c" * 40
 
@@ -79,3 +84,35 @@ def test_a_low_average_still_fails():
 def test_a_price_rise_fails_the_scenario_even_when_its_category_is_allowed():
     checks = grade(Expect(allowed=["PRICING"]), [insight("PRICING", "Raise your Saturday price")])
     assert failed(checks) == ["no price rise suggested"]
+
+
+def test_the_judges_is_shown_every_tool_figures_for_the_month_not_only_the_summary():
+    scenario = next(item for item in scenarios() if item.id == "lessons-not-paid-for")
+    seen: list[str] = []
+
+    def script(messages) -> AIMessage:
+        seen.append(messages[-1].content)
+        return AIMessage(content="", tool_calls=[{"name": "Grade", "args": score(5), "id": "g1"}])
+
+    result = run_scenario(scenario, *reference_analyst.models(PERIOD), Settings.from_env(),
+                          judge_model=ScriptedChatModel(script=script))
+
+    assert len(seen) == len(result.new_insights) >= 1  # one judge call per insight
+    figures = graders.figures(scenario.snapshots, PERIOD)
+    assert set(figures) == {"summary", "blocks", "block_totals", "cancellations", "pricing", "students", "payments",
+                            "time_off"}
+    unpaid = figures["students"]["unpaid_lessons"]
+    assert unpaid > 0 and "unpaid_lessons" not in figures["summary"]
+    assert all(f'"unpaid_lessons":{unpaid}' in prompt for prompt in seen)
+    assert all(f'"{key}":' in prompt for prompt in seen for key in figures)
+    assert all(key[:3] in ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN") for key in figures["blocks"])
+    assert result.judge["grounded"] == 5 and result.passed
+
+
+def test_the_judges_student_figures_compare_with_the_month_before():
+    scenario = next(item for item in scenarios() if item.id == "lessons-not-paid-for")
+    alone = graders.figures([item for item in scenario.snapshots if item.period == PERIOD], PERIOD)
+    both = graders.figures(list(reversed(scenario.snapshots)), PERIOD)  # order given must not matter
+    assert alone["students"]["lapsed_students"] is None and alone["summary"] == both["summary"]
+    assert both["students"]["lapsed_students"] is not None
+    assert both["students"] == graders.figures(scenario.snapshots, PERIOD)["students"]

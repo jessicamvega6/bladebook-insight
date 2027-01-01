@@ -87,16 +87,17 @@ is not running.
 
 ```sh
 python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                 # 223 tests
+.venv/bin/pytest                 # 230 tests
 .venv/bin/ruff check .
 cd infra && npm ci && npm run typecheck && npm test    # 11 infrastructure tests, two of them cdk-nag on the synthesized stack
 ```
 
 ## Evals
 
-`evals/scenarios.py` is the dataset: 17 synthetic coaches, each with a planted pattern (dead Tuesday mornings,
+`evals/scenarios.py` is the dataset: 18 synthetic coaches, each with a planted pattern (dead Tuesday mornings,
 late Friday cancellations the coach waives, the same cancellations already paid for where advice is the failure,
-regulars who book one lesson at a time, a healthy business where the right answer is nothing, a repeat of last
+regulars who book one lesson at a time, lessons unpaid but not yet overdue where advice to collect is the
+failure, a healthy business where the right answer is nothing, a repeat of last
 month, implemented insights that helped, hurt, did nothing, are too recent to judge, or fall in a month run on
 a special schedule) and what a good run does.
 
@@ -109,7 +110,12 @@ AWS_PROFILE=bladebook-dev .venv/bin/python -m evals.run --models bedrock --analy
 Code grades what code can check (right kind of advice about the right day, nothing in a category the
 scenario's figures do not support, no price rise, no repeats, right verdict, no contact details or ids in the
 text, evidence cited). With `--judge`, a model from a different vendor (Amazon
-Nova) scores each insight for being specific, grounded in the figures, and plainly written. A scenario fails if
+Nova) scores each insight for being specific, grounded in the figures, and plainly written. The judge is shown,
+for the reported month, everything the analyst's eight data tools return (summary, blocks, block totals,
+cancellations, pricing, students, payments, time off) and the insight with its cited evidence; it is not shown the
+analyst's instructions, its conversation or the scenario's expected answer, and it sees no earlier month, so a
+cited figure for another month is taken as given. Scores from before the judge saw more than the summary are not
+comparable with later ones. A scenario fails if
 the judge leaves any insight ungraded, if any one insight scores under 3 on "grounded", or if the average is
 under 3.5. Reports are written
 to `evals/reports/`.
@@ -181,14 +187,14 @@ What this build leaves out (**gaps**) or fakes (**shortcuts**). Writing a gap do
 | G-2 | **BladeBook is not wired up in any environment.** The export job (`sched-insights-export`), the three `api-coach` endpoints and the Insights page exist on the local branch `feature/insights` of the BladeBook repo (worktree `BladeBook/.claude/worktrees/insights`). The branch is not pushed, merged or deployed, so nothing exports real data and no coach can see an Insights page. Dev was exercised with synthetic exports only. BladeBook's call to the deployed API function and the export job's write to the real bucket have never been run; each side is tested against a hand-written copy of `docs/contract.md`, and no shared test fails if the two drift apart. BladeBook's own README lists its side's gaps (G-52 to G-58, SC-30). |
 | G-3 | **"Profit" is lesson revenue only**: the price of every seat not cancelled, plus every late cancellation the family owes or has paid. No costs such as ice fees, and the late-payment fee itself is not counted. An insight that raises revenue and raises costs more would be judged positive. |
 | G-4 | **The outcome verdict cannot prove cause.** It compares revenue per calendar day in the insight's month with the latest month, with a ±5% neutral band. It does not correct for how many Saturdays each month has, the season, days off, price changes or anything else that changed at the same time. Two identical months can differ by a few percent on calendar alone. |
-| G-5 | **Numbers written in an insight's text are not checked.** The guardrail verifies that every cited evidence key is a number the code really computed, and the page shows those values from code. A wrong figure typed into the recommendation or rationale would pass. Only the eval judge looks at that. |
+| G-5 | **Numbers written in an insight's text are not checked.** The guardrail verifies that every cited evidence key is a number the code really computed, and the page shows those values from code. A wrong figure typed into the recommendation or rationale would pass. Only the eval judge looks at that, against every figure the tools return for the reported month; nothing checks it in production. |
 | G-6 | **No hard dollar cap.** Spend is bounded by turns per run (14), tokens per reply, two concurrent runs, one run per coach per month and two attempts. There is no AWS Budget or automatic shut-off. |
 | G-7 | **Alarms notify nobody by default.** The three alarms post to an SNS topic that has no subscriber unless the stack is deployed with `-c alarmEmail=…`. It was not. |
 | G-8 | **Deleting a coach in BladeBook deletes nothing here.** Their exports stay until the 400-day lifecycle removes them and their insights stay indefinitely. The data has no names or BladeBook IDs, but there is no erase path. |
 | G-9 | **Stand-in keys are plain SHA-256 hashes, with no secret.** They are hashes of random UUIDs, so they cannot be reversed by guessing; but someone who already holds BladeBook's list of coach or student IDs could recompute the keys. A keyed hash (HMAC with a secret in Secrets Manager) would close that. |
 | G-10 | **The agent's conversation is not kept.** Only counts and token totals are logged, to keep data out of logs. So there is no record of why a given insight was produced beyond its cited evidence, and no tracing. |
 | G-11 | **A late export is not picked up automatically after six hours.** If BladeBook's export has not landed by 1:00 PM on the 1st, the schedule gives up, an alarm fires, and someone must start the month by hand. |
-| G-12 | **The eval set is small and synthetic.** 17 generated scenarios, one run each (no repeat runs to measure variation), one judge model, no real coach's data, and no human-labelled examples. |
+| G-12 | **The eval set is small and synthetic.** 18 generated scenarios, one run each (no repeat runs to measure variation), one judge model, no real coach's data, and no human-labelled examples. |
 | G-13 | **Dev only.** No prod environment is defined, and there is no CI pipeline for this repo. |
 | G-14 | **Dependencies are pinned by version, not by hash** (`infra/requirements-lambda.txt`). |
 | G-15 | **Dates in insights are UTC.** "60 days" and "implemented at" are measured in UTC, not the coach's time zone, so the dismiss button can appear up to a day early or late by the coach's clock. The two-week minimum before a verdict has the same looseness. |
@@ -203,11 +209,12 @@ What this build leaves out (**gaps**) or fakes (**shortcuts**). Writing a gap do
 | G-24 | **Shared lessons trust BladeBook's split.** The reader takes each skater's share as sent and does not recompute it. No synthetic coach in the eval set shares lessons; unit tests cover the cases. |
 | G-25 | **A block's name is matched by number only.** BladeBook looks the insight's block number up in the weekly schedule as it is today. A block deleted since shows no name. A block number in a special schedule is a different block, but special-schedule dates are kept out of block insights, so this should not arise; nothing enforces it. If the schedule cannot be read, the page shows the insight without a name and reports nothing. |
 | G-26 | **The agent is asked, not made, to give a block number.** The guardrail refuses a number that is not one of the month's blocks, but an insight about a block that omits the number passes and shows without a name. |
+| G-27 | **Every analyst turn pays full price for the whole conversation.** The model keeps nothing between turns, so the instructions, the tool descriptions and every earlier tool result are sent again each time: one eval scenario on Nova Pro took 5 turns and about 30,000 input tokens against under 2,000 output. Two things to do, in this order. First, ask the analyst in its instructions to request all the figures it needs in one turn, which cuts the number of turns. Second, add prompt caching to the analyst call in `agent/graph.py`, so the unchanged start of the conversation is billed at the cached rate; check the model's minimum cacheable size first, and measure both with the token counts in an eval report. |
 
 ### Shortcuts (faked for now)
 
 | ID | What |
 |---|---|
 | SC-1 | **Tests use scripted models.** `ScriptedChatModel` plays back prepared replies; no test calls Bedrock. |
-| SC-2 | **`evals.run --models reference` is not the agent.** It is a rule-based stand-in that proves each scenario's pattern can be found and that the graders work. Its 17/17 says nothing about the real agent. |
+| SC-2 | **`evals.run --models reference` is not the agent.** It is a rule-based stand-in that proves each scenario's pattern can be found and that the graders work. Its 18/18 says nothing about the real agent. |
 | SC-3 | **Dev runs on generated data.** `scripts/seed_synthetic_export.py` uploads synthetic months. It overwrites a month's manifest, so it must not be used in an environment with real exports. |

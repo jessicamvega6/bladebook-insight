@@ -90,10 +90,19 @@ def build_tools(ctx: RunContext) -> list[BaseTool]:
     @tool(args_schema=PeriodArgs)
     def get_students(period: str) -> str:
         """Counts only: new, lapsed and retained students, revenue concentration, repeating bookings, regulars
-        who book one lesson at a time, and unpaid lessons."""
+        who book one lesson at a time, and unpaid lessons (get_payments says how many of those are overdue)."""
         earlier = [month for month in ctx.periods if month < period]
         before = ctx.snapshots[earlier[-1]] if earlier else None
         return monthly("students", period, metrics.students(ctx.snapshots[period], before))
+
+    @tool(args_schema=PeriodArgs)
+    def get_payments(period: str) -> str:
+        """What families still owed on the day the figures were taken (as_of), for lessons taught and for late
+        cancellations the coach did not waive, split into overdue and not yet overdue. Overdue means unpaid more
+        than overdue_after_days after the lesson: the coach's own late-payment fee deadline, or 14 days when the
+        fee is off. Only overdue money is a collection problem; the rest is the normal wait between a lesson and
+        its payment."""
+        return monthly("payments", period, metrics.payments(ctx.snapshots[period]))
 
     @tool(args_schema=PeriodArgs)
     def get_time_off(period: str) -> str:
@@ -138,8 +147,8 @@ def build_tools(ctx: RunContext) -> list[BaseTool]:
         """Finish the run. Call exactly once, with every new insight, or an empty list if none."""
         raise RuntimeError("handled by the tools node")
 
-    tools = [get_summary, get_blocks, get_block_totals, get_cancellations, get_pricing, get_students, get_time_off,
-             compare_months, get_previous_insights, get_outcome_evidence, record_outcome, submit_insights]
+    tools = [get_summary, get_blocks, get_block_totals, get_cancellations, get_pricing, get_students, get_payments,
+             get_time_off, compare_months, get_previous_insights, get_outcome_evidence, record_outcome, submit_insights]
     for item in tools:  # a docstring wraps; the model gets each description as one line
         item.description = " ".join(item.description.split())
     return tools

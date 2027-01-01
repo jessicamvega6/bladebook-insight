@@ -114,4 +114,7 @@ class Run(Model):
     inputTokens: int = 0
     outputTokens: int = 0
     models: dict[str, str] = Field(default_factory=dict)
+    # The code's git commit and a fingerprint of what the models were told: see agent/version.py.
+    # Empty on runs recorded before the stamp existed.
+    agent: dict[str, str] = Field(default_factory=dict)
     error: str | None = Field(default=None, max_length=300)

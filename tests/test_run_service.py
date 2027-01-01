@@ -267,3 +267,33 @@ def test_when_the_checker_never_answers_the_category_and_target_rule_decides():
                                                  checker=silent)
     run = service.run(scenario.coach_key, PERIOD)
     assert (run.newInsightCount, run.duplicateCount) == (1, 1)
+
+
+def test_every_run_record_says_which_code_and_which_instructions_produced_it(monkeypatch):
+    from bladebook_insights.agent import prompts, version
+
+    monkeypatch.setenv("INSIGHTS_GIT_COMMIT", "abc123def456")
+    version.commit.cache_clear()
+    scenario, service, _, runs = service_for("dead-tuesday-mornings")
+    run = service.run(scenario.coach_key, PERIOD)
+    assert run.agent == {"commit": "abc123def456", "fingerprint": version.fingerprint()}
+    assert runs.items[(scenario.coach_key, PERIOD)].agent == run.agent
+    version.commit.cache_clear()
+
+    # The fingerprint follows what the models are told, and nothing else.
+    before = version.fingerprint()
+    assert len(before) == 12 and version.fingerprint() == before
+    monkeypatch.setattr(prompts, "ANALYST_SYSTEM", prompts.ANALYST_SYSTEM + "One more rule.")
+    version.fingerprint.cache_clear()
+    assert version.fingerprint() != before
+    monkeypatch.undo()
+    version.fingerprint.cache_clear()
+    assert version.fingerprint() == before
+
+
+def test_a_failed_run_is_stamped_too():
+    silent = ScriptedChatModel(script=lambda _: AIMessage(content="no"))
+    scenario, service, _, runs = service_for("dead-tuesday-mornings", analyst=silent)
+    with pytest.raises(RunFailed):
+        service.run(scenario.coach_key, PERIOD)
+    assert set(runs.items[(scenario.coach_key, PERIOD)].agent) == {"commit", "fingerprint"}

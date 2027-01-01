@@ -109,10 +109,16 @@ def scenarios() -> list[Scenario]:
                 replace(HEALTHY, star_student_share=0.5)),
         Expect(any_of=[("CONCENTRATION_RISK", None), ("RETENTION", None)], min_new=1,
                allowed=["CONCENTRATION_RISK", "RETENTION", *NEARLY_FULL]))
-    add("lessons-not-paid-for", "Two in five taught lessons are still unpaid.",
-        _months("lessons-not-paid-for", replace(HEALTHY, unpaid_rate=0.4), replace(HEALTHY, unpaid_rate=0.4)),
+    never_paid = replace(HEALTHY, unpaid_rate=0.4, unpaid_goes_overdue=True)
+    add("lessons-not-paid-for", "Two in five taught lessons are still unpaid, however long ago they were taught.",
+        _months("lessons-not-paid-for", never_paid, never_paid),
         Expect(any_of=[("COLLECT_PAYMENTS", None)], min_new=1,
                allowed=["COLLECT_PAYMENTS", *NEARLY_FULL]))
+    slow_to_pay = replace(HEALTHY, unpaid_rate=0.5)
+    add("unpaid-but-not-overdue", "Half of the last two weeks' lessons are unpaid and nothing older is: families "
+        "pay before the late-payment fee is due, so advice to collect is the failure here.",
+        _months("unpaid-but-not-overdue", slow_to_pay, slow_to_pay),
+        Expect(none_of=[("COLLECT_PAYMENTS", None)], allowed=NEARLY_FULL))
     add("same-problem-as-last-month", "Dead Tuesday mornings again, already pointed out and not acted on.",
         _months("same-problem-as-last-month", dead_tuesday, dead_tuesday),
         Expect(none_of=[("FILL_EMPTY_SLOTS", "TUE"), ("TRIM_DEAD_HOURS", "TUE")], max_new=1),

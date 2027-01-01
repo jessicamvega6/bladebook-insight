@@ -25,7 +25,7 @@ def test_the_agent_has_exactly_these_tools():
     # Giving the model a new tool widens what it can do. Adding one fails here until its name is added on purpose.
     assert sorted(item.name for item in tool_list()) == [
         "compare_months", "get_block_totals", "get_blocks", "get_cancellations", "get_outcome_evidence",
-        "get_previous_insights", "get_pricing", "get_students", "get_summary", "get_time_off",
+        "get_payments", "get_previous_insights", "get_pricing", "get_students", "get_summary", "get_time_off",
         "record_outcome", "submit_insights",
     ]
 

@@ -6,6 +6,7 @@ import {
   aws_sns_subscriptions as subscriptions, aws_sqs as sqs,
 } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
+import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { EnvConfig, apiFunctionName, exportBucketName, prefix } from './config.js';
 
@@ -16,6 +17,20 @@ export interface InsightsStackProps extends StackProps {
 }
 
 const WORKER_TIMEOUT = Duration.minutes(10);
+
+// The commit being deployed, stored on every run record so a run can be traced to the code that made it.
+// "-dirty" means files had uncommitted changes. INSIGHTS_GIT_COMMIT overrides it, for a build with no git.
+function gitCommit(): string {
+  if (process.env.INSIGHTS_GIT_COMMIT) return process.env.INSIGHTS_GIT_COMMIT;
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const head = git('rev-parse', '--short=12', 'HEAD');
+    return head + (git('status', '--porcelain', '--untracked-files=no') ? '-dirty' : '');
+  } catch {
+    return 'unknown';
+  }
+}
 
 export class InsightsStack extends Stack {
   constructor(scope: Construct, id: string, props: InsightsStackProps) {
@@ -97,6 +112,7 @@ export class InsightsStack extends Stack {
       INSIGHTS_JUDGE_MODEL: config.models.judge,
       INSIGHTS_GUARDRAIL_ID: guardrail.attrGuardrailId,
       INSIGHTS_GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+      INSIGHTS_GIT_COMMIT: gitCommit(),
     };
     const fn = (id: string, handler: string, description: string, extra: Partial<lambda.FunctionProps> = {}) => {
       // Each function has its own role, holding only what that function needs.
