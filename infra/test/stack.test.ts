@@ -1,5 +1,6 @@
-import { App } from 'aws-cdk-lib';
+import { App, Validations, aws_sqs as sqs } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
+import { AwsSolutionsChecks } from 'cdk-nag';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ENVIRONMENTS, prefix } from '../lib/config.js';
@@ -95,4 +96,23 @@ test('the guardrail blocks prompt attacks and masks contact details', () => {
       PiiEntitiesConfig: Match.arrayWith([Match.objectLike({ Type: 'EMAIL', Action: 'ANONYMIZE' })]),
     },
   });
+});
+
+// The same checks bin/insights.ts registers, so a finding fails here and not only at deploy.
+function checked(change: (stack: InsightsStack) => void = () => {}): App {
+  const app = new App();
+  change(new InsightsStack(app, prefix('dev'), {
+    envName: 'dev', config, env: { account: config.account, region: config.region },
+  }));
+  Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true }));
+  return app;
+}
+
+test('the stack passes cdk-nag with every finding fixed or explained', () => {
+  checked().synth();
+});
+
+test('a cdk-nag finding nobody has explained stops the synth', () => {
+  const app = checked((stack) => new sqs.Queue(stack, 'Unexplained'));
+  assert.throws(() => app.synth(), /Validation failed/);
 });

@@ -1,11 +1,10 @@
 import {
-  Duration, RemovalPolicy, Stack, StackProps, CfnOutput,
+  Duration, RemovalPolicy, Stack, StackProps, CfnOutput, Validations,
   aws_bedrock as bedrock, aws_cloudwatch as cloudwatch, aws_cloudwatch_actions as actions,
   aws_dynamodb as dynamodb, aws_iam as iam, aws_lambda as lambda, aws_lambda_event_sources as sources,
   aws_logs as logs, aws_s3 as s3, aws_scheduler as scheduler, aws_sns as sns,
   aws_sns_subscriptions as subscriptions, aws_sqs as sqs,
 } from 'aws-cdk-lib';
-import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
 import * as path from 'node:path';
 import { EnvConfig, apiFunctionName, exportBucketName, prefix } from './config.js';
@@ -156,11 +155,16 @@ export class InsightsStack extends Stack {
 
     // Only the two models the run uses, and only this guardrail. The judge model is used by
     // the eval runner from a developer's machine, never by a deployed function.
-    const modelArns = [config.models.analyst, config.models.checker].flatMap((profile) => [
-      `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${profile}`,
-      // A cross-region profile forwards to the model in whichever US region has room.
-      `arn:aws:bedrock:*::foundation-model/${profile.replace(/^(us|global)\./, '')}*`,
-    ]);
+    const profiles = [config.models.analyst, config.models.checker];
+    // A cross-region profile forwards to the model in whichever US region has room, so the region
+    // is a wildcard. The trailing one covers the suffixes Bedrock puts after a model id.
+    const foundationModelArns = profiles.map(
+      (profile) => `arn:aws:bedrock:*::foundation-model/${profile.replace(/^(us|global)\./, '')}*`,
+    );
+    const modelArns = [
+      ...profiles.map((profile) => `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${profile}`),
+      ...foundationModelArns,
+    ];
     worker.addToRolePolicy(new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
       resources: modelArns,
@@ -227,21 +231,29 @@ export class InsightsStack extends Stack {
     new CfnOutput(this, 'GuardrailId', { value: guardrail.attrGuardrailId });
 
     // ---- cdk-nag findings that are decisions, each with its reason -------------------------------
-    NagSuppressions.addResourceSuppressions(exportsBucket, [{
+    Validations.of(exportsBucket).acknowledge({
       id: 'AwsSolutions-S1',
       reason: 'No server access log: the bucket has one writer and two readers, all named roles in this account.',
-    }]);
-    NagSuppressions.addResourceSuppressions([deadLetters, scheduleDeadLetters], [{
-      id: 'AwsSolutions-SQS3', reason: 'These are the dead-letter queues.',
-    }]);
-    NagSuppressions.addStackSuppressions(this, [
+    });
+    for (const queue of [deadLetters, scheduleDeadLetters]) {
+      Validations.of(queue).acknowledge({ id: 'AwsSolutions-SQS3', reason: 'These are the dead-letter queues.' });
+    }
+    const bedrockWildcards = 'Two named Bedrock models, with two wildcards each. The region: a cross-region '
+      + 'inference profile forwards to whichever US region has room. The end of the model id: it matches every id '
+      + 'that starts with the named model, so the version and throughput suffixes Bedrock appends are allowed, and '
+      + 'no other model family is.';
+    Validations.of(this).acknowledge(
+      // Each wildcard is listed by name, so a new one fails the synth until it is explained here.
       {
-        id: 'AwsSolutions-IAM5',
-        reason: 'Wildcards are limited to: objects under exports/v1/ in one bucket; the region part of two named '
-          + 'Bedrock models, which a cross-region inference profile needs; log streams of one log group; and the '
-          + 'versions of one function.',
+        id: 'AwsSolutions-IAM5[Resource::<Exports25637AFB.Arn>/exports/v1/*]',
+        reason: 'Objects under exports/v1/ in one bucket: the export files are named by month and cannot be listed ahead.',
+      },
+      ...foundationModelArns.map((arn) => ({ id: `AwsSolutions-IAM5[Resource::${arn}]`, reason: bedrockWildcards })),
+      {
+        id: 'AwsSolutions-IAM5[Resource::<DispatcherD4A12972.Arn>:*]',
+        reason: 'The versions and aliases of one function, which grantInvoke adds for the scheduler.',
       },
       { id: 'AwsSolutions-L1', reason: 'Python 3.13 is the newest runtime the pinned wheels are built for.' },
-    ]);
+    );
   }
 }
