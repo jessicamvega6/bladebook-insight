@@ -11,6 +11,11 @@ updates:
     schedule: { interval: weekly }
     groups:
       infra: { patterns: ["*"] }
+    ignore:
+      # cdk-nag 3 is a rewrite (a validation plugin in place of the aspect, NagSuppressions removed), so a
+      # new major is moved to by hand, with a check that an unexplained finding still fails the synth.
+      - dependency-name: cdk-nag
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
