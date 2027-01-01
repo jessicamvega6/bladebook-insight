@@ -16,7 +16,6 @@ from pathlib import Path
 
 from bladebook_insights.config.settings import Settings
 from bladebook_insights.repository.memory import MemoryExports, MemoryInsights, MemoryRuns
-from bladebook_insights.service import metrics_service
 from bladebook_insights.service.run_service import RunService
 
 from . import graders, reference_analyst
@@ -43,7 +42,7 @@ def run_scenario(scenario: Scenario, analyst, checker, settings: Settings, judge
     if run:
         result.turns, result.input_tokens, result.output_tokens = run.modelTurns, run.inputTokens, run.outputTokens
     if judge_model and new:
-        figures = metrics_service.summary(next(s for s in scenario.snapshots if s.period == PERIOD))
+        figures = graders.figures(scenario.snapshots, PERIOD)
         grades = [graders.judge(judge_model, figures, item) for item in new]
         result.judge, judge_checks = graders.judge_checks([item.title for item in new], grades)
         result.checks += judge_checks

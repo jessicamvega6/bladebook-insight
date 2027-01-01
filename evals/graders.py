@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -9,7 +10,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from bladebook_insights.agent.guardrails import suggests_price_rise, unsafe_text
+from bladebook_insights.dto.export import ExportSnapshot
 from bladebook_insights.dto.insight import Insight, Run, RunStatus
+from bladebook_insights.service import metrics_service as metrics
 
 from .scenarios import Scenario
 
@@ -92,9 +95,47 @@ JUDGE_PASS = 3.5       # the run's average across the three scores
 GROUNDED_FLOOR = 3     # every single insight must reach this on "grounded"; an average would hide one bad one
 
 JUDGE_SYSTEM = """\
-You grade advice written for a figure-skating coach about their lesson business. You are given the \
-month's figures (money in cents) and one piece of advice. Grade only what is written, against the \
-figures. Be strict: give a 5 only when there is nothing to fix. Call Grade once."""
+You grade advice written for a figure-skating and/or hockey coach about their lesson business. You are given the \
+figures for the month the advice reports on and one piece of advice. Grade only what is written, against \
+the figures. Be strict: give a 5 only when there is nothing to fix. Call Grade once.
+
+The figures are everything the adviser could look up for that month. Money is in cents (names ending \
+_minor). They come in seven sections:
+- summary: revenue, lessons offered and booked, utilization, cancellations and the coach's settings.
+- blocks: one row per block of the weekly schedule, keyed WEEKDAY.HHMM-HHMM (start-end). offered equals \
+booked + never_booked + open_after_family_cancelled + open_after_coach_cancelled.
+- block_totals: each block added up across every weekday it runs on, keyed B<block number>.
+- cancellations: who cancelled, on which weekdays, late cancellations and whether they were paid, owed or \
+waived, and what cancellations cost.
+- pricing: hourly rates across the blocks, full blocks against quiet ones.
+- students: counts only: new, lapsed and retained students, revenue concentration, repeating bookings, \
+regulars who book one lesson at a time, and unpaid lessons.
+- time_off: days off, days under a special schedule, and what the coach's own cancellations cost.
+
+Each piece of evidence the advice cites is a key and a value. A key for this month reads \
+<month>.<section>.<path> and its value should match the figures. The figures hold no other month: take a \
+cited value for another month as given, and do not mark the advice down only because that month is not shown. \
+A claim about this month that the figures contradict, or that nothing in them supports, is not grounded."""
+
+
+def figures(snapshots: list[ExportSnapshot], period: str) -> dict:
+    """Everything the analyst's data tools return for `period`, so the judge can check any claim about the month.
+
+    Mirrors build_tools() in agent/tools.py, one section per get_<name> tool: a tool added there belongs here too.
+    """
+    months = {snapshot.period: snapshot for snapshot in snapshots}
+    month = months[period]
+    earlier = sorted(key for key in months if key < period)
+    taken: set[str] = set()
+    return {
+        "summary": metrics.summary(month),
+        "blocks": {metrics.block_key(row, taken): row for row in metrics.block_utilization(month)},
+        "block_totals": metrics.block_totals(month),
+        "cancellations": metrics.cancellation_breakdown(month),
+        "pricing": metrics.pricing(month),
+        "students": metrics.students(month, months[earlier[-1]] if earlier else None),
+        "time_off": metrics.time_off(month),
+    }
 
 
 def judge(model: BaseChatModel, figures: dict, insight: Insight) -> dict | None:
@@ -102,7 +143,8 @@ def judge(model: BaseChatModel, figures: dict, insight: Insight) -> dict | None:
     advice = (f"Title: {insight.title}\nWhat to do: {insight.recommendation}\nWhy: {insight.rationale}\n"
               f"Evidence cited: {[(fact.key, fact.value) for fact in insight.evidence]}")
     reply = model.bind_tools([Grade]).invoke(
-        [SystemMessage(JUDGE_SYSTEM), HumanMessage(f"Figures: {figures}\n\n{advice}\n\nCall Grade.")])
+        [SystemMessage(JUDGE_SYSTEM),
+         HumanMessage(f"Figures: {json.dumps(figures, separators=(',', ':'))}\n\n{advice}\n\nCall Grade.")])
     for call in reply.tool_calls:
         try:
             return Grade.model_validate(call["args"]).model_dump()
